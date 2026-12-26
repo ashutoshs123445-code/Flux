@@ -161,27 +161,26 @@
 
   /* Hero */
   .hero {
-    display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-    gap: 32px;
-    align-items: stretch;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
     padding-bottom: 36px;
     border-bottom: 1px solid var(--border);
   }
   .hero-copy h1 {
-    font-size: clamp(2rem, 3.6vw, 3rem);
+    font-size: clamp(2rem, 3.8vw, 3.2rem);
     font-weight: 800;
     letter-spacing: -0.03em;
-    line-height: 1.12;
+    line-height: 1.1;
     color: var(--text-hi);
     text-wrap: balance;
-    max-width: 18ch;
+    max-width: 22ch;
   }
   .hero-copy p {
     margin: 14px 0 24px;
     color: var(--text-mid);
     font-size: 16px;
-    max-width: 56ch;
+    max-width: 64ch;
   }
   .hero-actions {
     display: flex;
@@ -580,12 +579,217 @@
   .developed-text { font-size: 12px; color: var(--text-low); }
   .developer-name { font-size: 13px; font-weight: 700; color: var(--text-hi); }
 
+  /* Notes Library */
+  .branch-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+    gap: 14px;
+  }
+  .branch-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    transition: border-color 0.18s var(--ease), transform 0.18s var(--ease);
+  }
+  .branch-card:hover {
+    border-color: var(--accent);
+    transform: translateY(-2px);
+  }
+  .branch-card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .branch-kicker {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--accent);
+  }
+  .branch-count {
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-low);
+  }
+  .branch-card h3 {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text-hi);
+  }
+  .branch-card p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-mid);
+  }
+  .lib-summary-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 16px;
+    margin-bottom: 18px;
+  }
+  .lib-branch-strip {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 4px;
+    background: var(--surface-sub);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    margin-bottom: 14px;
+    scrollbar-width: thin;
+  }
+  .lib-branch-strip .seg-btn {
+    flex-shrink: 0;
+  }
+  .lib-controls {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .lib-filter-row {
+    display: grid;
+    grid-template-columns: minmax(200px, 1.4fr) repeat(4, minmax(120px, 0.85fr));
+    gap: 10px;
+    align-items: center;
+  }
+  .lib-type-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .lib-type-count {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--text-low);
+    margin-left: 4px;
+  }
+  .lib-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .lib-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: border-color 0.16s var(--ease);
+  }
+  .lib-card:hover {
+    border-color: var(--border-strong);
+  }
+  .lib-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-low);
+  }
+  .lib-code {
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 600;
+    color: var(--accent-hover);
+  }
+  .lib-type-label {
+    font-weight: 600;
+    color: var(--text-mid);
+  }
+  .lib-card h3 {
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.35;
+    color: var(--text-hi);
+  }
+  .lib-subject {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-mid);
+  }
+  .lib-desc {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-low);
+    flex: 1;
+  }
+  .lib-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 12px;
+    margin-top: 4px;
+    border-top: 1px solid var(--border);
+  }
+  .lib-actions-left {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .btn.sm {
+    padding: 7px 12px;
+    font-size: 13px;
+  }
+  .lib-pagination {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 22px;
+    padding: 14px 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .lib-page-info {
+    font-size: 13px;
+    color: var(--text-mid);
+  }
+  .mobile-notes-link { display: none; }
+
+  @media (max-width: 980px) {
+    .lib-filter-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .lib-filter-row input[type="search"] { grid-column: 1 / -1; }
+    .lib-grid { grid-template-columns: 1fr; }
+  }
+
   @media (max-width: 860px) {
     .hero { grid-template-columns: 1fr; }
     .account-grid { grid-template-columns: 1fr; }
-    .topbar { gap: 16px; padding: 12px 16px; }
+    .topbar { gap: 12px; padding: 12px 16px; }
     .nav-links { display: none; }
+    .mobile-notes-link { display: inline-flex; }
     .search-sort .input { width: 100%; }
+  }
+  @media (max-width: 560px) {
+    .lib-filter-row { grid-template-columns: 1fr; }
+    .lib-pagination { justify-content: center; }
   }
 </style>
 </head>
@@ -595,12 +799,16 @@
   <div class="topbar">
     <button type="button" class="wordmark" onclick="goHome()">FLUX</button>
     <nav class="nav-links" aria-label="Primary navigation">
-      <button type="button" class="nav-link active" id="navLibrary" onclick="goHome()">Library</button>
+      <button type="button" class="nav-link active" id="navLibrary" onclick="goHome()">Home</button>
+      <button type="button" class="nav-link" id="navNotes" onclick="openNotesLibrary()">Notes</button>
+      <button type="button" class="nav-link" id="navGitm" onclick="openGitmLibrary()">GITM Library</button>
       <a class="nav-link" href="game.html">Play &amp; Earn</a>
       <button type="button" class="nav-link" id="navAccount" onclick="openAccountOrLogin()">Account</button>
       <a class="nav-link admin-only" href="admin.html" style="display:none">Payouts</a>
     </nav>
     <div class="nav-cta">
+      <button type="button" class="btn ghost sm mobile-notes-link" onclick="openGitmLibrary()">GITM</button>
+      <button type="button" class="btn ghost sm mobile-notes-link" onclick="openNotesLibrary()">Notes</button>
       <button type="button" class="btn ghost admin-only" style="display:none" onclick="openAddModal()">Add Material</button>
       <button type="button" class="btn primary" id="primaryCtaBtn" onclick="openAccountOrLogin()">Sign In</button>
     </div>
@@ -611,15 +819,47 @@
   <div id="homeView">
     <section class="hero">
       <div class="hero-copy">
-        <h1>Academic library and skill rewards in one place.</h1>
-        <p>Browse organized lab manuals, PDFs, and engineering notes by subject, or sign in with your Gmail OTP to save game scores and withdraw verified UPI rewards.</p>
+        <h1>Engineering notes library and skill rewards in one place.</h1>
+        <p>Browse categorized B.Tech syllabus PDFs, previous-year papers, unit question banks, and lab manuals across branches and semesters — or play Flux Launcher to earn verified UPI rewards.</p>
         <div class="hero-actions">
-          <a class="btn primary" href="game.html">Play Flux Launcher</a>
+          <button type="button" class="btn primary" onclick="openNotesLibrary()">Browse Notes Library</button>
+          <button type="button" class="btn ghost" onclick="openGitmLibrary()">GITM Library</button>
+          <a class="btn ghost" href="game.html">Play Flux Launcher</a>
           <button type="button" class="btn ghost" id="heroAuthBtn" onclick="openAccountOrLogin()">Sign in with Gmail OTP</button>
         </div>
       </div>
+    </section>
 
-      <aside class="hero-panel" aria-label="Account and Pool Summary">
+    <div class="section-head">
+      <div>
+        <h2>Notes Library by Branch</h2>
+        <p id="branchSummaryLine">Structured B.Tech syllabus, PYQs, unit banks, and lab manuals organized by branch and semester.</p>
+      </div>
+      <button type="button" class="btn ghost sm" onclick="openNotesLibrary()">Explore All →</button>
+    </div>
+
+    <div class="branch-grid" id="branchGrid">
+      <div class="loader">Loading branches...</div>
+    </div>
+
+    <div class="section-head">
+      <div>
+        <h2>GITM Library</h2>
+        <p>Core subject modules, lab manuals, completed experiments, PDFs &amp; project resources.</p>
+      </div>
+      <button type="button" class="btn ghost sm" onclick="openGitmLibrary()">Open GITM Library →</button>
+    </div>
+
+    <div class="hero-panel" style="flex-direction:row;align-items:center;flex-wrap:wrap;gap:16px">
+      <div style="flex:1;min-width:220px">
+        <div class="meta-line" style="margin-bottom:4px">6 Core Modules · Lab Manuals · Completed Experiments · Notes</div>
+        <h3 style="font-size:18px;font-weight:700">Explore Physics, Electrical, Mechanical, C Programming, Maths &amp; Prof. Communication</h3>
+      </div>
+      <button type="button" class="btn primary" onclick="openGitmLibrary()">Open GITM Library →</button>
+    </div>
+
+    <section style="margin-top:44px" aria-label="Account and Pool Summary">
+      <aside class="hero-panel">
         <div class="hero-panel-head">
           <h3 id="panelTitle">Player Wallet &amp; Pool</h3>
           <span class="meta-line" id="panelSub">Gmail OTP synced</span>
@@ -644,11 +884,18 @@
         </div>
       </aside>
     </section>
+  </div>
 
-    <div class="section-head">
+  <!-- Dedicated GITM Library Section -->
+  <div id="gitmView" class="hidden">
+    <div class="lib-summary-bar">
       <div>
-        <h2>Subjects &amp; Modules</h2>
-        <p>Select a subject to search, sort, and open verified course materials.</p>
+        <button type="button" class="btn ghost sm" onclick="goHome()" style="margin-bottom:12px">← Back to Home</button>
+        <h2>GITM Library</h2>
+        <p class="meta-line">6 core modules · Select a subject to browse lab manuals, completed experiments, notes &amp; project files.</p>
+      </div>
+      <div class="row">
+        <button type="button" class="btn ghost sm admin-only" style="display:none" onclick="openAddModal()">+ Add Material</button>
       </div>
     </div>
 
@@ -695,7 +942,7 @@
   <div id="subjectView" class="hidden">
     <div class="section-head" style="margin-top:0">
       <div>
-        <button type="button" class="btn ghost" onclick="goHome()" style="margin-bottom:12px">← All Subjects</button>
+        <button type="button" class="btn ghost sm" onclick="openGitmLibrary()" style="margin-bottom:12px">← Back to GITM Library</button>
         <h2 id="subjectTitle">Subject Name</h2>
         <p id="subjectCount" class="meta-line">Loading materials...</p>
       </div>
@@ -714,6 +961,59 @@
     </div>
 
     <div class="grid" id="grid"></div>
+  </div>
+
+  <!-- Categorized B.Tech Notes Library View -->
+  <div id="notesView" class="hidden">
+    <div class="lib-summary-bar">
+      <div>
+        <button type="button" class="btn ghost sm" onclick="goHome()" style="margin-bottom:12px">← Back to Home</button>
+        <h2>B.Tech Notes Library</h2>
+        <p id="libResultLine" class="meta-line">Loading catalog...</p>
+      </div>
+      <div class="row">
+        <button type="button" class="btn ghost sm admin-only" style="display:none" onclick="openAddLibraryModal()">+ Add PDF Link</button>
+      </div>
+    </div>
+
+    <div class="lib-branch-strip" id="libBranchStrip" role="tablist" aria-label="Filter by branch"></div>
+
+    <div class="lib-controls">
+      <div class="lib-filter-row">
+        <input type="search" id="libSearch" class="input" placeholder="Search subject, code (e.g. BCS301), unit, or topic..." aria-label="Search notes library">
+        <select id="libSemester" aria-label="Filter by semester">
+          <option value="">All Semesters</option>
+        </select>
+        <select id="libSubject" aria-label="Filter by subject">
+          <option value="">All Subjects</option>
+        </select>
+        <select id="libFormat" aria-label="Filter by file format">
+          <option value="">All Formats</option>
+          <option value="PDF">PDF Only</option>
+          <option value="ZIP">ZIP Packs</option>
+        </select>
+        <select id="libSort" aria-label="Sort notes">
+          <option value="default">Recommended</option>
+          <option value="subject">Subject A–Z</option>
+          <option value="title">Title A–Z</option>
+          <option value="semester">Semester</option>
+        </select>
+      </div>
+      <div class="lib-type-row">
+        <div class="segmented" id="libTypeTabs" role="tablist" aria-label="Filter by material type"></div>
+        <button type="button" class="btn ghost sm hidden" id="libResetBtn" onclick="resetLibraryFilters()">Reset Filters</button>
+      </div>
+    </div>
+
+    <div class="lib-grid" id="libGrid">
+      <div class="loader">Loading materials...</div>
+    </div>
+
+    <div class="lib-pagination hidden" id="libPagination">
+      <button type="button" class="btn ghost sm" id="libPrevBtn" onclick="changeLibraryPage(-1)">← Previous</button>
+      <span class="lib-page-info mono" id="libPageInfo">Page 1 of 1</span>
+      <button type="button" class="btn ghost sm" id="libNextBtn" onclick="changeLibraryPage(1)">Next →</button>
+    </div>
   </div>
 </main>
 
@@ -869,6 +1169,89 @@
       <div class="row" style="justify-content:flex-end;margin-top:18px">
         <button type="button" class="btn ghost" onclick="closeModals()">Cancel</button>
         <button type="submit" class="btn primary" id="uploadBtn">Upload Live</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Admin Add Library PDF Modal -->
+<div class="overlay" id="addLibraryModal">
+  <div class="modal wide">
+    <button type="button" class="close-x" onclick="closeModals()">✕</button>
+    <h2>Add PDF Link to Notes Library</h2>
+    <p class="meta-line" style="margin-top:4px">Categorize a direct PDF or study material link into the searchable library.</p>
+    <form id="libAddForm">
+      <div class="account-grid" style="margin-top:10px">
+        <div class="field" style="margin-top:0">
+          <label for="laBranch">Branch</label>
+          <select id="laBranch" required>
+            <option>First Year (2026-27)</option>
+            <option>First Year (Common)</option>
+            <option>CSE</option>
+            <option>IT</option>
+            <option>AI &amp; ML</option>
+            <option>CSE (AI)</option>
+            <option>ECE</option>
+            <option>EEE</option>
+            <option>Mechanical (ME)</option>
+            <option>Civil (CE)</option>
+          </select>
+        </div>
+        <div class="field" style="margin-top:0">
+          <label for="laSemester">Semester</label>
+          <select id="laSemester" required>
+            <option value="1">Semester 1</option>
+            <option value="2">Semester 2</option>
+            <option value="3">Semester 3</option>
+            <option value="4">Semester 4</option>
+            <option value="5">Semester 5</option>
+            <option value="6">Semester 6</option>
+            <option value="7">Semester 7</option>
+            <option value="8">Semester 8</option>
+          </select>
+        </div>
+        <div class="field" style="margin-top:0">
+          <label for="laSubject">Subject Name</label>
+          <input type="text" id="laSubject" class="input" placeholder="e.g. Data Structure" required>
+        </div>
+        <div class="field" style="margin-top:0">
+          <label for="laCode">Subject Code</label>
+          <input type="text" id="laCode" class="input mono" placeholder="e.g. BCS301">
+        </div>
+        <div class="field" style="margin-top:0">
+          <label for="laType">Category</label>
+          <select id="laType" required>
+            <option>Syllabus</option>
+            <option>PYQ Papers</option>
+            <option>Unit Bank</option>
+            <option>Lab Manual</option>
+            <option>Study Material</option>
+          </select>
+        </div>
+        <div class="field" style="margin-top:0">
+          <label for="laFormat">Format</label>
+          <select id="laFormat">
+            <option value="PDF">PDF</option>
+            <option value="ZIP">ZIP</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="laTitle">Title</label>
+        <input type="text" id="laTitle" class="input" placeholder="e.g. Unit 1 Complete Notes" required>
+      </div>
+      <div class="field">
+        <label for="laUrl">Direct PDF / Resource URL</label>
+        <input type="url" id="laUrl" class="input" placeholder="https://..." required>
+      </div>
+      <div class="field">
+        <label for="laDesc">Short Description</label>
+        <textarea id="laDesc" rows="2" placeholder="Optional concise summary"></textarea>
+      </div>
+      <div id="laMsg" class="msg"></div>
+      <div class="row" style="justify-content:flex-end;margin-top:16px">
+        <button type="button" class="btn ghost" onclick="closeModals()">Cancel</button>
+        <button type="submit" class="btn primary" id="laSubmitBtn">Add to Library</button>
       </div>
     </form>
   </div>
@@ -1061,6 +1444,9 @@
     document.querySelectorAll('.admin-only').forEach((el) => {
       el.style.display = window.isAdmin ? 'inline-flex' : 'none';
     });
+    document.querySelectorAll('#libGrid .del').forEach((el) => {
+      el.classList.toggle('active', window.isAdmin);
+    });
     const cta = document.getElementById('primaryCtaBtn');
     const heroAuth = document.getElementById('heroAuthBtn');
     if (window.otpUser) {
@@ -1089,11 +1475,29 @@
     }
   };
 
+  function setActiveNav(id) {
+    document.querySelectorAll('.nav-links .nav-link').forEach((el) => el.classList.remove('active'));
+    const target = document.getElementById(id);
+    if (target) target.classList.add('active');
+  }
+
   window.goHome = function(push = true) {
     document.getElementById('homeView').classList.remove('hidden');
+    document.getElementById('gitmView').classList.add('hidden');
     document.getElementById('subjectView').classList.add('hidden');
-    document.getElementById('navLibrary').classList.add('active');
+    document.getElementById('notesView').classList.add('hidden');
+    setActiveNav('navLibrary');
     if (push) history.pushState({ view: 'home' }, '', window.location.pathname);
+  };
+
+  window.openGitmLibrary = function(push = true) {
+    document.getElementById('homeView').classList.add('hidden');
+    document.getElementById('notesView').classList.add('hidden');
+    document.getElementById('subjectView').classList.add('hidden');
+    document.getElementById('gitmView').classList.remove('hidden');
+    setActiveNav('navGitm');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (push) history.pushState({ view: 'gitm' }, '', '#gitm');
   };
 
   window.openSubject = function(sub, push = true) {
@@ -1101,13 +1505,382 @@
     window.activeFilter = 'All';
     document.getElementById('subjectTitle').innerText = sub;
     document.getElementById('homeView').classList.add('hidden');
+    document.getElementById('gitmView').classList.add('hidden');
+    document.getElementById('notesView').classList.add('hidden');
     document.getElementById('subjectView').classList.remove('hidden');
+    setActiveNav('navGitm');
     document.getElementById('pSubject').value = sub;
     document.getElementById('searchInput').value = '';
     window.buildFilterBar();
     window.fetchFromDatabase();
     if (push) history.pushState({ view: 'subject', subject: sub }, '', '#' + sub.replace(/\s+/g, ''));
   };
+
+  // --- Categorized Notes Library State & Rendering ---
+  const LIB_TYPES = ['All', 'Syllabus', 'PYQ Papers', 'Unit Bank', 'Lab Manual', 'Study Material'];
+  const libState = {
+    meta: null,
+    branch: 'All',
+    semester: '',
+    subject: '',
+    type: 'All',
+    format: '',
+    sort: 'default',
+    q: '',
+    page: 1,
+    totalPages: 1,
+    total: 0,
+    lastRequestId: 0,
+  };
+  let libSearchTimer = null;
+
+  function formatSemRange(sems) {
+    if (!Array.isArray(sems) || !sems.length) return 'All semesters';
+    if (sems.length === 1) return `Sem ${sems[0]}`;
+    return `Sem ${sems[0]}–${sems[sems.length - 1]}`;
+  }
+
+  function renderBranchCards() {
+    const grid = document.getElementById('branchGrid');
+    const summary = document.getElementById('branchSummaryLine');
+    if (!grid) return;
+    const meta = libState.meta;
+    if (!meta || !Array.isArray(meta.branches) || !meta.branches.length) {
+      grid.innerHTML = '<div class="empty"><h3>Notes catalog unavailable</h3><p>Please try again shortly.</p></div>';
+      return;
+    }
+    if (summary) {
+      summary.textContent = `${meta.total.toLocaleString()} categorized PDFs & study packs across ${meta.branches.length} branches and streams.`;
+    }
+    grid.innerHTML = meta.branches.map((b) => {
+      const semLabel = formatSemRange(b.semesters);
+      return `
+        <button type="button" class="branch-card" onclick="openNotesLibrary('${esc(b.name)}')">
+          <div class="branch-card-top">
+            <span class="branch-kicker">${esc(semLabel)}</span>
+            <span class="branch-count">${b.count.toLocaleString()} files</span>
+          </div>
+          <h3>${esc(b.name)}</h3>
+          <p>${b.subjectCount} subjects · Syllabus, PYQ &amp; unit banks</p>
+        </button>
+      `;
+    }).join('');
+  }
+
+  function renderBranchStrip() {
+    const strip = document.getElementById('libBranchStrip');
+    if (!strip) return;
+    const branches = libState.meta?.branches || [];
+    const btns = [{ name: 'All', label: 'All Branches' }].concat(
+      branches.map((b) => ({ name: b.name, label: b.name }))
+    );
+    strip.innerHTML = btns.map((b) => {
+      const active = libState.branch === b.name;
+      return `<button type="button" class="seg-btn ${active ? 'active' : ''}" onclick="setLibraryBranch('${esc(b.name)}')">${esc(b.label)}</button>`;
+    }).join('');
+  }
+
+  function syncSemesterOptions() {
+    const sel = document.getElementById('libSemester');
+    if (!sel) return;
+    const meta = libState.meta;
+    let sems = [];
+    if (libState.branch !== 'All' && meta?.branches) {
+      const bObj = meta.branches.find((b) => b.name === libState.branch);
+      sems = bObj?.semesters || [];
+    } else if (meta?.semesters) {
+      sems = meta.semesters.map((s) => s.semester);
+    }
+    if (libState.semester && !sems.includes(Number(libState.semester))) {
+      libState.semester = '';
+    }
+    sel.innerHTML = '<option value="">All Semesters</option>' +
+      sems.map((s) => `<option value="${s}" ${Number(libState.semester) === s ? 'selected' : ''}>Semester ${s}</option>`).join('');
+  }
+
+  function syncSubjectOptions(subjects) {
+    const sel = document.getElementById('libSubject');
+    if (!sel) return;
+    const list = Array.isArray(subjects) ? subjects : [];
+    const exists = list.some((s) => s.name === libState.subject);
+    if (libState.subject && !exists) libState.subject = '';
+    sel.innerHTML = '<option value="">All Subjects</option>' +
+      list.map((s) => `<option value="${esc(s.name)}" ${libState.subject === s.name ? 'selected' : ''}>${esc(s.name)}${s.code ? ' (' + esc(s.code) + ')' : ''} — ${s.count}</option>`).join('');
+  }
+
+  function renderTypeTabs(typeCounts = {}) {
+    const container = document.getElementById('libTypeTabs');
+    if (!container) return;
+    container.innerHTML = LIB_TYPES.map((t) => {
+      const count = typeCounts[t] || 0;
+      const active = libState.type === t;
+      return `<button type="button" class="seg-btn ${active ? 'active' : ''}" onclick="setLibraryType('${esc(t)}')">${esc(t)}<span class="lib-type-count">${count}</span></button>`;
+    }).join('');
+  }
+
+  function updateResetVisibility() {
+    const dirty = libState.branch !== 'All' || libState.semester || libState.subject || libState.type !== 'All' || libState.format || libState.q || libState.sort !== 'default';
+    document.getElementById('libResetBtn')?.classList.toggle('hidden', !dirty);
+  }
+
+  async function loadLibraryMeta() {
+    try {
+      const data = await apiCall('/api/library/meta');
+      if (data && data.ok) {
+        libState.meta = data;
+        renderBranchCards();
+        renderBranchStrip();
+        syncSemesterOptions();
+      }
+    } catch {
+      const grid = document.getElementById('branchGrid');
+      if (grid) grid.innerHTML = '<div class="empty">Unable to load notes catalog right now.</div>';
+    }
+  }
+
+  async function fetchLibrary(scrollTop = false) {
+    const grid = document.getElementById('libGrid');
+    const resultLine = document.getElementById('libResultLine');
+    const pag = document.getElementById('libPagination');
+    const reqId = ++libState.lastRequestId;
+
+    if (grid) grid.innerHTML = '<div class="loader" style="grid-column:1/-1">Loading study materials...</div>';
+    updateResetVisibility();
+
+    const params = new URLSearchParams();
+    if (libState.branch && libState.branch !== 'All') params.set('branch', libState.branch);
+    if (libState.semester) params.set('semester', libState.semester);
+    if (libState.subject) params.set('subject', libState.subject);
+    if (libState.type && libState.type !== 'All') params.set('type', libState.type);
+    if (libState.format) params.set('format', libState.format);
+    if (libState.q) params.set('q', libState.q);
+    if (libState.sort && libState.sort !== 'default') params.set('sort', libState.sort);
+    params.set('page', String(libState.page));
+    params.set('limit', '24');
+
+    try {
+      const data = await apiCall('/api/library?' + params.toString());
+      if (reqId !== libState.lastRequestId) return;
+
+      libState.page = data.page || 1;
+      libState.totalPages = data.totalPages || 1;
+      libState.total = data.total || 0;
+
+      syncSubjectOptions(data.subjects || []);
+      renderTypeTabs(data.typeCounts || {});
+
+      const scopeParts = [`${libState.total.toLocaleString()} item${libState.total === 1 ? '' : 's'}`];
+      if (libState.branch !== 'All') scopeParts.push(libState.branch);
+      if (libState.semester) scopeParts.push(`Semester ${libState.semester}`);
+      if (libState.subject) scopeParts.push(libState.subject);
+      if (resultLine) resultLine.textContent = scopeParts.join(' · ');
+
+      const items = Array.isArray(data.items) ? data.items : [];
+      if (!items.length) {
+        grid.innerHTML = '<div class="empty" style="grid-column:1/-1"><h3>No materials match these filters</h3><p>Try clearing search or picking another semester or category.</p></div>';
+        pag.classList.add('hidden');
+        return;
+      }
+
+      grid.innerHTML = items.map((it) => {
+        const metaParts = [];
+        if (it.subjectCode) metaParts.push(`<span class="lib-code">${esc(it.subjectCode)}</span>`);
+        metaParts.push(`<span>${esc(it.branch)}</span>`);
+        if (it.semester) metaParts.push(`<span>Sem ${it.semester}</span>`);
+        metaParts.push(`<span class="lib-type-label">${esc(it.type)}</span>`);
+        metaParts.push(`<span class="mono">${esc(it.format)}</span>`);
+        const openBtn = it.format === 'PDF'
+          ? `<a class="btn primary sm" href="${safeHref(it.viewUrl)}" target="_blank" rel="noopener noreferrer">Open PDF ↗</a>`
+          : '';
+        const dlLabel = it.format === 'ZIP' ? 'Download ZIP ↓' : 'Download ↓';
+        return `
+          <article class="lib-card">
+            <div class="lib-meta">${metaParts.join('<span aria-hidden="true">·</span>')}</div>
+            <h3>${esc(it.title)}</h3>
+            <div class="lib-subject">${esc(it.subject)}${it.unit ? ' · ' + esc(it.unit) : ''}</div>
+            <p class="lib-desc">${esc(it.description)}</p>
+            <div class="lib-actions">
+              <div class="lib-actions-left">
+                ${openBtn}
+                <a class="btn ghost sm" href="${safeHref(it.downloadUrl)}" rel="noopener noreferrer">${dlLabel}</a>
+              </div>
+              <button type="button" class="btn danger sm del ${window.isAdmin ? 'active' : ''}" onclick="deleteLibraryItem('${esc(it.id)}')">Delete</button>
+            </div>
+          </article>
+        `;
+      }).join('');
+
+      if (libState.totalPages > 1) {
+        pag.classList.remove('hidden');
+        document.getElementById('libPageInfo').textContent = `Page ${libState.page} of ${libState.totalPages} (${libState.total.toLocaleString()} total)`;
+        document.getElementById('libPrevBtn').disabled = libState.page <= 1;
+        document.getElementById('libNextBtn').disabled = libState.page >= libState.totalPages;
+      } else {
+        pag.classList.add('hidden');
+      }
+
+      if (scrollTop) {
+        document.getElementById('notesView').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    } catch (err) {
+      if (reqId !== libState.lastRequestId) return;
+      grid.innerHTML = `<div class="empty" style="grid-column:1/-1"><h3>Could not load notes</h3><p>${esc(err.message)}</p></div>`;
+      pag.classList.add('hidden');
+    }
+  }
+
+  window.openNotesLibrary = async function(branch = null, push = true) {
+    if (branch !== null) {
+      libState.branch = branch || 'All';
+      libState.semester = '';
+      libState.subject = '';
+      libState.page = 1;
+    }
+    document.getElementById('homeView').classList.add('hidden');
+    document.getElementById('gitmView').classList.add('hidden');
+    document.getElementById('subjectView').classList.add('hidden');
+    document.getElementById('notesView').classList.remove('hidden');
+    setActiveNav('navNotes');
+    if (!libState.meta) await loadLibraryMeta();
+    renderBranchStrip();
+    syncSemesterOptions();
+    if (push) {
+      const hash = libState.branch !== 'All' ? '#notes-' + encodeURIComponent(libState.branch) : '#notes';
+      history.pushState({ view: 'notes', branch: libState.branch }, '', hash);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    fetchLibrary();
+  };
+
+  window.setLibraryBranch = function(branch) {
+    libState.branch = branch;
+    libState.semester = '';
+    libState.subject = '';
+    libState.page = 1;
+    renderBranchStrip();
+    syncSemesterOptions();
+    fetchLibrary();
+  };
+
+  window.setLibraryType = function(type) {
+    libState.type = type;
+    libState.page = 1;
+    fetchLibrary();
+  };
+
+  window.changeLibraryPage = function(delta) {
+    const next = libState.page + delta;
+    if (next < 1 || next > libState.totalPages) return;
+    libState.page = next;
+    fetchLibrary(true);
+  };
+
+  window.resetLibraryFilters = function() {
+    libState.branch = 'All';
+    libState.semester = '';
+    libState.subject = '';
+    libState.type = 'All';
+    libState.format = '';
+    libState.sort = 'default';
+    libState.q = '';
+    libState.page = 1;
+    document.getElementById('libSearch').value = '';
+    document.getElementById('libFormat').value = '';
+    document.getElementById('libSort').value = 'default';
+    renderBranchStrip();
+    syncSemesterOptions();
+    fetchLibrary();
+  };
+
+  window.openAddLibraryModal = function() {
+    document.getElementById('laMsg').textContent = '';
+    document.getElementById('libAddForm').reset();
+    if (libState.branch && libState.branch !== 'All') {
+      document.getElementById('laBranch').value = libState.branch;
+    }
+    if (libState.semester) {
+      document.getElementById('laSemester').value = libState.semester;
+    }
+    document.getElementById('addLibraryModal').classList.add('show');
+  };
+
+  window.deleteLibraryItem = async function(id) {
+    if (!window.isAdmin) return;
+    if (!confirm('Remove this material from the Notes Library?')) return;
+    try {
+      await apiCall('/api/admin/library/' + encodeURIComponent(id), { method: 'DELETE' });
+      await loadLibraryMeta();
+      fetchLibrary();
+    } catch (err) {
+      const rl = document.getElementById('libResultLine');
+      if (rl) rl.textContent = err.message;
+    }
+  };
+
+  document.getElementById('libSemester')?.addEventListener('change', (e) => {
+    libState.semester = e.target.value;
+    libState.subject = '';
+    libState.page = 1;
+    fetchLibrary();
+  });
+  document.getElementById('libSubject')?.addEventListener('change', (e) => {
+    libState.subject = e.target.value;
+    libState.page = 1;
+    fetchLibrary();
+  });
+  document.getElementById('libFormat')?.addEventListener('change', (e) => {
+    libState.format = e.target.value;
+    libState.page = 1;
+    fetchLibrary();
+  });
+  document.getElementById('libSort')?.addEventListener('change', (e) => {
+    libState.sort = e.target.value;
+    libState.page = 1;
+    fetchLibrary();
+  });
+  document.getElementById('libSearch')?.addEventListener('input', (e) => {
+    clearTimeout(libSearchTimer);
+    libSearchTimer = setTimeout(() => {
+      libState.q = e.target.value.trim();
+      libState.page = 1;
+      fetchLibrary();
+    }, 220);
+  });
+
+  document.getElementById('libAddForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('laMsg');
+    const btn = document.getElementById('laSubmitBtn');
+    btn.disabled = true;
+    msg.className = 'msg';
+    msg.textContent = 'Saving...';
+    try {
+      await apiCall('/api/admin/library', {
+        method: 'POST',
+        body: JSON.stringify({
+          branch: document.getElementById('laBranch').value,
+          semester: Number(document.getElementById('laSemester').value),
+          subject: document.getElementById('laSubject').value.trim(),
+          subjectCode: document.getElementById('laCode').value.trim(),
+          type: document.getElementById('laType').value,
+          format: document.getElementById('laFormat').value,
+          title: document.getElementById('laTitle').value.trim(),
+          url: document.getElementById('laUrl').value.trim(),
+          description: document.getElementById('laDesc').value.trim(),
+        })
+      });
+      window.closeModals();
+      await loadLibraryMeta();
+      if (!document.getElementById('notesView').classList.contains('hidden')) {
+        fetchLibrary();
+      }
+    } catch (err) {
+      msg.className = 'msg err';
+      msg.textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   window.buildFilterBar = function() {
     document.getElementById('filterBar').innerHTML = TYPES.map((t) =>
@@ -1171,6 +1944,7 @@
 
   window.closeModals = function() {
     document.getElementById('addModal').classList.remove('show');
+    document.getElementById('addLibraryModal')?.classList.remove('show');
     document.getElementById('loginModal').classList.remove('show');
     document.getElementById('accountModal').classList.remove('show');
     document.getElementById('profileSetupModal').classList.remove('show');
@@ -1424,11 +2198,27 @@
 
   window.addEventListener('popstate', (e) => {
     if (e.state && e.state.view === 'subject') window.openSubject(e.state.subject, false);
+    else if (e.state && e.state.view === 'gitm') window.openGitmLibrary(false);
+    else if (e.state && e.state.view === 'notes') window.openNotesLibrary(e.state.branch || 'All', false);
     else window.goHome(false);
     window.closeModals();
   });
-  if (!history.state) history.replaceState({ view: 'home' }, '', window.location.pathname);
 
+  if (window.location.hash === '#gitm') {
+    history.replaceState({ view: 'gitm' }, '', '#gitm');
+    window.openGitmLibrary(false);
+  } else if (window.location.hash === '#notes') {
+    history.replaceState({ view: 'notes', branch: 'All' }, '', '#notes');
+    window.openNotesLibrary('All', false);
+  } else if (window.location.hash.startsWith('#notes-')) {
+    const b = decodeURIComponent(window.location.hash.slice(7));
+    history.replaceState({ view: 'notes', branch: b }, '', window.location.hash);
+    window.openNotesLibrary(b, false);
+  } else if (!history.state) {
+    history.replaceState({ view: 'home' }, '', window.location.pathname);
+  }
+
+  loadLibraryMeta();
   refreshSessionAndWallet();
 </script>
 <!-- Developer Footer -->

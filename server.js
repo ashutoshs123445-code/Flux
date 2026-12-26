@@ -1,9 +1,11 @@
 import 'dotenv/config';
 import dns from 'dns';
+import fs from 'fs';
 import https from 'https';
 import express from 'express';
 import crypto from 'crypto';
 import path from 'path';
+import { Readable } from 'stream';
 import { fileURLToPath } from 'url';
 
 dns.setDefaultResultOrder('ipv4first');
@@ -696,12 +698,481 @@ app.post('/api/admin/withdrawals/:id', verifyCsrf, requireAdmin, (req, res) => {
   return res.status(400).json({ ok: false, error: 'Invalid action.' });
 });
 
-app.use(express.static(__dirname, { dotfiles: 'ignore' }));
+// --- Private Notes Library Catalog & Streaming Proxy ---
 
-app.get('/', (_req, res) => {
-  res.sendFile(path.join(__dirname, 'index.html'));
+const CATALOG_PATH = path.join(__dirname, 'data', 'notes-catalog.json');
+const BRANCH_ORDER = [
+  'First Year (2026-27)',
+  'First Year (Common)',
+  'CSE',
+  'IT',
+  'AI & ML',
+  'CSE (AI)',
+  'ECE',
+  'EEE',
+  'Mechanical (ME)',
+  'Civil (CE)',
+];
+const TYPE_ORDER = ['Syllabus', 'PYQ Papers', 'Unit Bank', 'Lab Manual', 'Study Material'];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DEFAULT_DL_BASE = Buffer.from('aHR0cHM6Ly93d3cuYWt0dW5vdGVzLmluL2FwaS9kb3dubG9hZC8=', 'base64').toString('utf8');
+
+let libraryItems = [];
+const libraryById = new Map();
+
+function loadLibraryCatalog() {
+  try {
+    if (!fs.existsSync(CATALOG_PATH)) {
+      libraryItems = [];
+      libraryById.clear();
+      return;
+    }
+    const raw = JSON.parse(fs.readFileSync(CATALOG_PATH, 'utf8'));
+    if (!Array.isArray(raw)) {
+      libraryItems = [];
+      libraryById.clear();
+      return;
+    }
+    libraryItems = raw;
+    libraryById.clear();
+    for (const item of libraryItems) {
+      if (item && item.id) libraryById.set(String(item.id), item);
+    }
+  } catch (err) {
+    console.error('Failed to load notes catalog:', err?.message || err);
+    libraryItems = [];
+    libraryById.clear();
+  }
+}
+
+function saveLibraryCatalog() {
+  const dir = path.dirname(CATALOG_PATH);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  const tmpPath = `${CATALOG_PATH}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(libraryItems), 'utf8');
+  fs.renameSync(tmpPath, CATALOG_PATH);
+}
+
+function sanitizeLibraryItem(it) {
+  const id = String(it.id);
+  const enc = encodeURIComponent(id);
+  return {
+    id,
+    title: String(it.title || 'Untitled Material'),
+    subject: String(it.subject || 'General'),
+    subjectCode: String(it.subjectCode || ''),
+    branch: String(it.branch || 'General'),
+    branches: Array.isArray(it.branches) && it.branches.length ? it.branches.map(String) : [String(it.branch || 'General')],
+    year: String(it.year || ''),
+    semester: Number(it.semester) || 0,
+    type: String(it.type || 'Study Material'),
+    unit: String(it.unit || ''),
+    format: String(it.format || 'PDF').toUpperCase(),
+    description: String(it.description || ''),
+    viewUrl: `/api/library/download/${enc}?view=1`,
+    downloadUrl: `/api/library/download/${enc}`,
+  };
+}
+
+function buildSafeFilename(item, fallbackExt = 'pdf') {
+  const ext = (item.format || fallbackExt).toLowerCase() === 'zip' ? 'zip' : 'pdf';
+  const parts = [item.subjectCode, item.subject, item.title].filter(Boolean);
+  let base = parts[0] && parts[2]
+    ? `${parts[0]}_${parts[2]}`
+    : (parts[2] || parts[1] || 'study_material');
+  base = base
+    .replace(/[^a-zA-Z0-9._ -]+/g, ' ')
+    .replace(/\s+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 96);
+  if (!base) base = 'study_material';
+  return `${base}.${ext}`;
+}
+
+function semesterToYear(sem) {
+  const s = Number(sem) || 1;
+  if (s <= 2) return '1st Year';
+  if (s <= 4) return '2nd Year';
+  if (s <= 6) return '3rd Year';
+  return '4th Year';
+}
+
+function isSafeExternalUrl(raw) {
+  try {
+    const u = new URL(String(raw));
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+    const host = u.hostname.toLowerCase();
+    if (host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host === '::1' || host.endsWith('.local')) {
+      return false;
+    }
+    if (/^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(host)) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function itemMatchesBranch(item, branch) {
+  if (!branch || branch === 'All') return true;
+  if (item.branch === branch) return true;
+  return Array.isArray(item.branches) && item.branches.includes(branch);
+}
+
+loadLibraryCatalog();
+
+app.get('/api/library/meta', (_req, res) => {
+  const branchMap = new Map();
+  const typeMap = new Map();
+  const formatMap = new Map();
+  const semMap = new Map();
+
+  for (const item of libraryItems) {
+    const branches = Array.isArray(item.branches) && item.branches.length ? item.branches : [item.branch];
+    const sem = Number(item.semester) || 0;
+    for (const b of new Set(branches)) {
+      if (!b) continue;
+      if (!branchMap.has(b)) {
+        branchMap.set(b, { name: b, count: 0, semesters: new Set(), subjects: new Set() });
+      }
+      const entry = branchMap.get(b);
+      entry.count += 1;
+      if (sem > 0) entry.semesters.add(sem);
+      if (item.subject) entry.subjects.add(item.subject);
+    }
+
+    const t = item.type || 'Study Material';
+    typeMap.set(t, (typeMap.get(t) || 0) + 1);
+
+    const fmt = String(item.format || 'PDF').toUpperCase();
+    formatMap.set(fmt, (formatMap.get(fmt) || 0) + 1);
+
+    if (sem > 0) {
+      if (!semMap.has(sem)) {
+        semMap.set(sem, { semester: sem, year: item.year || semesterToYear(sem), count: 0 });
+      }
+      semMap.get(sem).count += 1;
+    }
+  }
+
+  const branches = Array.from(branchMap.values())
+    .map((b) => ({
+      name: b.name,
+      count: b.count,
+      subjectCount: b.subjects.size,
+      semesters: Array.from(b.semesters).sort((a, z) => a - z),
+    }))
+    .sort((a, b) => {
+      const ia = BRANCH_ORDER.indexOf(a.name);
+      const ib = BRANCH_ORDER.indexOf(b.name);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.name.localeCompare(b.name);
+    });
+
+  const types = Array.from(typeMap.entries())
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => {
+      const ia = TYPE_ORDER.indexOf(a.name);
+      const ib = TYPE_ORDER.indexOf(b.name);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return b.count - a.count;
+    });
+
+  const formats = Array.from(formatMap.entries())
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count);
+
+  const semesters = Array.from(semMap.values()).sort((a, b) => a.semester - b.semester);
+
+  return res.json({
+    ok: true,
+    total: libraryItems.length,
+    branches,
+    types,
+    formats,
+    semesters,
+  });
+});
+
+app.get('/api/library', (req, res) => {
+  const branch = typeof req.query.branch === 'string' ? req.query.branch.trim() : '';
+  const year = typeof req.query.year === 'string' ? req.query.year.trim() : '';
+  const semRaw = Number(req.query.semester);
+  const semester = Number.isFinite(semRaw) && semRaw > 0 ? Math.floor(semRaw) : 0;
+  const subject = typeof req.query.subject === 'string' ? req.query.subject.trim() : '';
+  const type = typeof req.query.type === 'string' ? req.query.type.trim() : '';
+  const unit = typeof req.query.unit === 'string' ? req.query.unit.trim() : '';
+  const format = typeof req.query.format === 'string' ? req.query.format.trim().toUpperCase() : '';
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+  const sort = typeof req.query.sort === 'string' ? req.query.sort.trim() : 'default';
+  const pageRaw = Number(req.query.page);
+  const limitRaw = Number(req.query.limit);
+  const page = Number.isFinite(pageRaw) && pageRaw >= 1 ? Math.floor(pageRaw) : 1;
+  const limit = Number.isFinite(limitRaw) && limitRaw >= 1 ? Math.min(100, Math.floor(limitRaw)) : 24;
+
+  // Step 1: Filter by branch/year/semester for dynamic subject dropdown
+  const scopeForSubjects = libraryItems.filter((it) => {
+    if (!itemMatchesBranch(it, branch)) return false;
+    if (year && year !== 'All' && it.year !== year) return false;
+    if (semester > 0 && Number(it.semester) !== semester) return false;
+    return true;
+  });
+
+  const subjectMap = new Map();
+  for (const it of scopeForSubjects) {
+    const s = it.subject || 'General';
+    if (!subjectMap.has(s)) {
+      subjectMap.set(s, { name: s, code: it.subjectCode || '', count: 0, semester: Number(it.semester) || 0 });
+    }
+    subjectMap.get(s).count += 1;
+  }
+  const subjects = Array.from(subjectMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+
+  // Step 2: Apply subject/unit/format/search for live type counts
+  const scopeForTypes = scopeForSubjects.filter((it) => {
+    if (subject && subject !== 'All' && it.subject !== subject) return false;
+    if (unit && unit !== 'All' && it.unit !== unit) return false;
+    if (format && format !== 'ALL' && String(it.format || 'PDF').toUpperCase() !== format) return false;
+    if (q) {
+      const hay = `${it.title} ${it.subject} ${it.subjectCode} ${it.branch} ${it.type} ${it.unit} ${it.description}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const typeCounts = { All: scopeForTypes.length };
+  for (const it of scopeForTypes) {
+    const t = it.type || 'Study Material';
+    typeCounts[t] = (typeCounts[t] || 0) + 1;
+  }
+
+  // Step 3: Filter by type
+  let filtered = scopeForTypes;
+  if (type && type !== 'All') {
+    filtered = scopeForTypes.filter((it) => it.type === type);
+  }
+
+  // Step 4: Sort
+  const typeRank = (t) => {
+    const idx = TYPE_ORDER.indexOf(t);
+    return idx === -1 ? 99 : idx;
+  };
+  const sorted = filtered.slice().sort((a, b) => {
+    if (sort === 'title') return String(a.title).localeCompare(String(b.title));
+    if (sort === 'subject') {
+      const sCmp = String(a.subject).localeCompare(String(b.subject));
+      if (sCmp !== 0) return sCmp;
+      return typeRank(a.type) - typeRank(b.type);
+    }
+    if (sort === 'semester') {
+      const semCmp = (Number(a.semester) || 0) - (Number(b.semester) || 0);
+      if (semCmp !== 0) return semCmp;
+      return String(a.subject).localeCompare(String(b.subject));
+    }
+    const semCmp = (Number(a.semester) || 0) - (Number(b.semester) || 0);
+    if (semCmp !== 0) return semCmp;
+    const subCmp = String(a.subject).localeCompare(String(b.subject));
+    if (subCmp !== 0) return subCmp;
+    const tCmp = typeRank(a.type) - typeRank(b.type);
+    if (tCmp !== 0) return tCmp;
+    return String(a.unit || a.title).localeCompare(String(b.unit || b.title), undefined, { numeric: true });
+  });
+
+  const total = sorted.length;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const safePage = Math.min(page, totalPages);
+  const start = (safePage - 1) * limit;
+  const items = sorted.slice(start, start + limit).map(sanitizeLibraryItem);
+
+  return res.json({
+    ok: true,
+    items,
+    total,
+    page: safePage,
+    limit,
+    totalPages,
+    subjects,
+    typeCounts,
+  });
+});
+
+app.get('/api/library/download/:id', async (req, res) => {
+  const id = String(req.params.id || '').trim();
+  const item = libraryById.get(id);
+  if (!item) {
+    return res.status(404).json({ ok: false, error: 'Material not found.' });
+  }
+
+  const inline = req.query.view === '1' && String(item.format || 'PDF').toUpperCase() === 'PDF';
+  const safeFilename = buildSafeFilename(item);
+  let targetUrl = '';
+
+  try {
+    if (item.upstreamKind === 'dl') {
+      const upstreamId = String(item.upstreamId || '').trim();
+      if (!UUID_RE.test(upstreamId)) {
+        return res.status(404).json({ ok: false, error: 'Document link unavailable.' });
+      }
+      const base = (process.env.LIBRARY_DL_BASE || DEFAULT_DL_BASE).replace(/\/?$/, '/');
+      const resolveResp = await fetch(`${base}${encodeURIComponent(upstreamId)}`, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15000),
+      });
+      const loc = resolveResp.headers.get('location');
+      if (loc && isSafeExternalUrl(loc)) {
+        targetUrl = loc;
+      } else if (resolveResp.ok && resolveResp.body) {
+        const ct = resolveResp.headers.get('content-type') || (item.format === 'ZIP' ? 'application/zip' : 'application/pdf');
+        res.setHeader('Content-Type', ct);
+        res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${safeFilename}"`);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'private, max-age=300');
+        Readable.fromWeb(resolveResp.body).pipe(res);
+        return;
+      } else {
+        return res.status(502).json({ ok: false, error: 'File is temporarily unavailable. Please try again.' });
+      }
+    } else if (item.upstreamKind === 'proxy_url') {
+      const candidate = String(item.upstreamUrl || '').trim();
+      if (!isSafeExternalUrl(candidate)) {
+        return res.status(400).json({ ok: false, error: 'Invalid document URL.' });
+      }
+      targetUrl = candidate;
+    } else if (item.upstreamKind === 'url') {
+      const candidate = String(item.upstreamUrl || '').trim();
+      if (!isSafeExternalUrl(candidate)) {
+        return res.status(400).json({ ok: false, error: 'Invalid document URL.' });
+      }
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      return res.redirect(302, candidate);
+    } else {
+      return res.status(404).json({ ok: false, error: 'Document link unavailable.' });
+    }
+
+    const fileResp = await fetch(targetUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: AbortSignal.timeout(25000),
+    });
+    if (!fileResp.ok || !fileResp.body) {
+      return res.status(502).json({ ok: false, error: 'Could not retrieve file right now. Please try again.' });
+    }
+
+    const rawCt = (fileResp.headers.get('content-type') || '').toLowerCase();
+    const isPdf = rawCt.includes('pdf') || String(item.format || '').toUpperCase() === 'PDF';
+    const isZip = rawCt.includes('zip') || String(item.format || '').toUpperCase() === 'ZIP';
+    const contentType = isZip ? 'application/zip' : (isPdf ? 'application/pdf' : (rawCt || 'application/octet-stream'));
+
+    if (!isPdf && !isZip && rawCt.includes('text/html') && item.upstreamKind === 'url') {
+      // Admin-added share page (e.g. Google Drive view link)
+      return res.redirect(302, targetUrl);
+    }
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', `${inline && isPdf ? 'inline' : 'attachment'}; filename="${safeFilename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    const len = fileResp.headers.get('content-length');
+    if (len && /^\d+$/.test(len)) res.setHeader('Content-Length', len);
+
+    Readable.fromWeb(fileResp.body).pipe(res);
+  } catch (err) {
+    console.error('Library download proxy error:', err?.message || err);
+    if (!res.headersSent) {
+      return res.status(502).json({ ok: false, error: 'Download timed out or failed. Please try again.' });
+    }
+    res.end();
+  }
+});
+
+app.post('/api/admin/library', verifyCsrf, requireAdmin, (req, res) => {
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+  const subject = typeof req.body?.subject === 'string' ? req.body.subject.trim() : '';
+  const subjectCode = typeof req.body?.subjectCode === 'string' ? req.body.subjectCode.trim().toUpperCase().slice(0, 20) : '';
+  const branch = typeof req.body?.branch === 'string' ? req.body.branch.trim() : 'CSE';
+  const semester = Math.max(1, Math.min(8, Math.floor(Number(req.body?.semester) || 1)));
+  const type = typeof req.body?.type === 'string' ? req.body.type.trim() : 'Study Material';
+  const unit = typeof req.body?.unit === 'string' ? req.body.unit.trim().slice(0, 24) : '';
+  const format = String(req.body?.format || 'PDF').trim().toUpperCase() === 'ZIP' ? 'ZIP' : 'PDF';
+  const description = typeof req.body?.description === 'string' ? req.body.description.trim().slice(0, 300) : '';
+  const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+
+  if (title.length < 3 || subject.length < 2) {
+    return res.status(400).json({ ok: false, error: 'Enter a valid title and subject name.' });
+  }
+  if (!isSafeExternalUrl(rawUrl)) {
+    return res.status(400).json({ ok: false, error: 'Enter a valid public https:// PDF link.' });
+  }
+
+  const newItem = {
+    id: `custom_${crypto.randomBytes(6).toString('hex')}`,
+    upstreamKind: 'url',
+    upstreamUrl: rawUrl,
+    title: title.slice(0, 140),
+    subject: subject.slice(0, 100),
+    subjectCode,
+    branch: branch.slice(0, 40),
+    branches: [branch.slice(0, 40)],
+    year: semesterToYear(semester),
+    semester,
+    type: TYPE_ORDER.includes(type) ? type : 'Study Material',
+    unit,
+    format,
+    description: description || `${type} for ${subject}.`,
+  };
+
+  libraryItems.unshift(newItem);
+  libraryById.set(newItem.id, newItem);
+  try {
+    saveLibraryCatalog();
+  } catch (err) {
+    console.error('Failed to persist custom library item:', err?.message || err);
+  }
+
+  return res.json({ ok: true, item: sanitizeLibraryItem(newItem) });
+});
+
+app.delete('/api/admin/library/:id', verifyCsrf, requireAdmin, (req, res) => {
+  const id = String(req.params.id || '').trim();
+  if (!libraryById.has(id)) {
+    return res.status(404).json({ ok: false, error: 'Material not found.' });
+  }
+  libraryById.delete(id);
+  libraryItems = libraryItems.filter((it) => it.id !== id);
+  try {
+    saveLibraryCatalog();
+  } catch (err) {
+    console.error('Failed to save catalog after delete:', err?.message || err);
+  }
+  return res.json({ ok: true });
+});
+
+// --- Public Static Pages (strict allowlist; never expose /data or server files) ---
+
+const PUBLIC_FILES = new Map([
+  ['/', 'index.html'],
+  ['/index.html', 'index.html'],
+  ['/game.html', 'game.html'],
+  ['/admin.html', 'admin.html'],
+  ['/wallet.js', 'wallet.js'],
+]);
+
+app.use((req, res, next) => {
+  if (req.path.startsWith('/api/')) return next();
+  const target = PUBLIC_FILES.get(req.path);
+  if (target) {
+    return res.sendFile(path.join(__dirname, target));
+  }
+  return res.status(404).send('Not found');
 });
 
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Flux server running at http://0.0.0.0:${PORT}`);
+  console.log(`Flux server running at http://0.0.0.0:${PORT} (${libraryItems.length} library items loaded)`);
 });
