@@ -1822,7 +1822,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const safeHref = (url) => {
     try {
-      const u = new URL(String(url));
+      const u = new URL(String(url), window.location.origin);
       return (u.protocol === 'https:' || u.protocol === 'http:') ? u.href : '#';
     } catch { return '#'; }
   };
@@ -2292,7 +2292,11 @@
     const container = document.getElementById('libContainer');
     if (!container) return;
     if (!items.length) {
-      container.innerHTML = '<div class="empty"><h3>No materials match these filters</h3><p>Try clearing search or choosing another program, branch, or semester.</p></div>';
+      const hasScopeFilter = libState.course !== 'All' || libState.branch !== 'All' || libState.semester || libState.subject || libState.type !== 'All' || libState.format;
+      const actionHtml = (libState.q && hasScopeFilter)
+        ? `<div style="margin-top:14px"><button type="button" class="btn primary sm" onclick="searchAllPrograms()">Search "${esc(libState.q)}" across all programs</button></div>`
+        : '';
+      container.innerHTML = `<div class="empty"><h3>No materials match these filters</h3><p>Try clearing filters or searching by subject code (e.g. BCS301, BMB101, BP101T) or topic.</p>${actionHtml}</div>`;
       return;
     }
 
@@ -2541,6 +2545,21 @@
     fetchLibrary();
   };
 
+  window.searchAllPrograms = function() {
+    libState.course = 'All';
+    libState.branch = 'All';
+    libState.semester = '';
+    libState.subject = '';
+    libState.type = 'All';
+    libState.format = '';
+    libState.sort = 'default';
+    libState.page = 1;
+    document.getElementById('libFormat').value = '';
+    document.getElementById('libSort').value = 'default';
+    renderCourseStrip();
+    fetchLibrary();
+  };
+
   window.resetLibraryFilters = function() {
     libState.course = 'All';
     libState.branch = 'All';
@@ -2628,7 +2647,16 @@
       libState.q = val;
       libState.page = 1;
       fetchLibrary();
-    }, 180);
+    }, 150);
+  });
+  document.getElementById('libSearch')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      clearTimeout(libSearchTimer);
+      libState.q = e.target.value.trim();
+      libState.page = 1;
+      fetchLibrary();
+    }
   });
 
   // Keyboard shortcuts: '/' focuses search, 'Escape' closes modals

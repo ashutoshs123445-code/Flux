@@ -801,9 +801,200 @@ function sendMaybeGzip(req, res, payloadBuf, gzBuf, contentType, cacheControl = 
   return res.send(payloadBuf);
 }
 
-function buildSearchHay(item) {
+const SEARCH_SYNONYMS = {
+  bpharma: ['bpharm', 'b pharm', 'pharmacy'],
+  bpharmacy: ['bpharm', 'b pharm', 'pharmacy'],
+  bpharm: ['b pharm', 'bpharma', 'pharmacy'],
+  mpharma: ['mpharm', 'm pharm'],
+  mpharm: ['m pharm', 'mpharma'],
+  btech: ['b tech'],
+  mtech: ['m tech'],
+  barch: ['b arch', 'architecture'],
+  bvoc: ['b voc'],
+  dsa: ['data structure', 'data structures'],
+  dbms: ['database management', 'database'],
+  os: ['operating system', 'operating systems'],
+  cn: ['computer network', 'computer networks'],
+  coa: ['computer organization', 'computer organisation'],
+  daa: ['design and analysis of algorithm', 'design analysis of algorithm', 'algorithm'],
+  oop: ['object oriented'],
+  oops: ['object oriented'],
+  pps: ['programming for problem solving'],
+  ai: ['artificial intelligence'],
+  ml: ['machine learning'],
+  dl: ['deep learning'],
+  cd: ['compiler design'],
+  se: ['software engineering'],
+  tafl: ['automata', 'formal language'],
+  toc: ['automata', 'theory of computation'],
+  uhv: ['human values', 'universal human'],
+  uhvpe: ['human values', 'universal human'],
+  tc: ['technical communication'],
+  maths: ['math', 'mathematics'],
+  math: ['maths', 'mathematics'],
+  hap: ['human anatomy'],
+  poc: ['pharmaceutical organic'],
+  pyqs: ['pyq'],
+  qb: ['question bank'],
+  imp: ['important'],
+  sem: ['semester'],
+  semester: ['sem'],
+  notes: ['note', 'unit notes', 'study material'],
+  note: ['notes', 'unit notes'],
+  'webtech': ['web technology', 'web designing'],
+};
+
+function normalizeSearchText(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[–—−]/g, ' ')
+    .replace(/[.,:/\\()[\]{}'"&+]+/g, ' ')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function compactAlphaNum(raw) {
+  return String(raw || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
+function buildSearchEntry(item) {
   const branches = Array.isArray(item.branches) ? item.branches.join(' ') : (item.branch || '');
-  return `${item.title || ''} ${item.subject || ''} ${item.subjectCode || ''} ${item.course || 'B.Tech'} ${item.branch || ''} ${branches} ${item.type || ''} ${item.unit || ''} ${item.description || ''}`.toLowerCase();
+  const courseNorm = normalizeSearchText(item.course || 'B.Tech');
+  const courseCompact = compactAlphaNum(item.course || 'B.Tech');
+  const codeCompact = compactAlphaNum(item.subjectCode || '');
+  const subjectNorm = normalizeSearchText(item.subject || '');
+  const titleNorm = normalizeSearchText(item.title || '');
+  const metaNorm = normalizeSearchText(`${item.branch || ''} ${branches} ${item.type || ''} ${item.unit || ''} ${item.year || ''} sem ${item.semester || ''} semester ${item.semester || ''}`);
+  const descNorm = normalizeSearchText(item.description || '');
+  const fullNorm = `${titleNorm} ${subjectNorm} ${codeCompact} ${courseNorm} ${courseCompact} ${metaNorm} ${descNorm}`.replace(/\s+/g, ' ').trim();
+  const fullWords = ` ${fullNorm} `;
+  const titleWords = ` ${titleNorm} `;
+  const subjectWords = ` ${subjectNorm} `;
+  const compactAll = compactAlphaNum(`${item.subjectCode || ''} ${item.course || 'B.Tech'} ${item.title || ''} ${item.subject || ''}`);
+  const isLatest = /2026|2027/.test(`${item.title || ''} ${item.description || ''}`) ? 2 : (/2025/.test(`${item.title || ''} ${item.description || ''}`) ? 1 : 0);
+  // Pre-build folded code tokens (e.g., "bcs-301" -> "bcs301" already in codeCompact)
+  const wordSet = new Set(fullNorm.split(' ').filter(Boolean));
+  return {
+    fullWords,
+    titleWords,
+    subjectWords,
+    metaWords: ` ${metaNorm} `,
+    courseNorm,
+    courseCompact,
+    codeCompact,
+    compactAll,
+    wordSet,
+    isLatest,
+  };
+}
+
+function parseSearchTokens(rawQ) {
+  const norm = normalizeSearchText(rawQ);
+  if (!norm) return { tokens: [], mergedCode: '' };
+  const rawParts = norm.split(' ').filter(Boolean).slice(0, 8);
+  // Merge adjacent letter-prefix + number code pairs like ["bcs", "301"] -> ["bcs301"], ["bp", "101t"] -> ["bp101t"], ["kmbn", "101"] -> ["kmbn101"]
+  const tokens = [];
+  for (let i = 0; i < rawParts.length; i++) {
+    const cur = rawParts[i];
+    const next = rawParts[i + 1];
+    if (next && /^[a-z]{2,6}$/.test(cur) && /^\d{3}[a-z]?$/.test(next)) {
+      tokens.push(cur + next);
+      i++;
+      continue;
+    }
+    // Also merge single-letter degree prefixes: "b tech" -> "btech", "b pharm" -> "bpharm", "b arch" -> "barch", "m tech" -> "mtech", "m pharm" -> "mpharm"
+    if (next && (cur === 'b' || cur === 'm') && /^(tech|pharm|pharma|pharmacy|arch|voc)$/.test(next)) {
+      const merged = cur + (next.startsWith('pharm') ? 'pharm' : next);
+      tokens.push(merged);
+      i++;
+      continue;
+    }
+    // Merge "2026 27" / "2025 26" into single year-range check
+    if (next && /^20\d{2}$/.test(cur) && /^\d{2}$/.test(next)) {
+      tokens.push(`${cur} ${next}`);
+      i++;
+      continue;
+    }
+    tokens.push(cur);
+  }
+  const mergedCode = rawParts.length === 2 && /^[a-z]{2,6}$/.test(rawParts[0]) && /^\d{3}[a-z]?$/.test(rawParts[1])
+    ? rawParts[0] + rawParts[1]
+    : (rawParts.length === 1 && /^[a-z]{2,6}\d{3}[a-z]?$/.test(rawParts[0]) ? rawParts[0] : '');
+  return { tokens, mergedCode };
+}
+
+function scoreTokenMatch(entry, tok) {
+  // Check year range like "2026 27" or "2025 26"
+  if (tok.includes(' ')) {
+    if (entry.fullWords.includes(` ${tok} `)) return 25;
+    const parts = tok.split(' ');
+    if (entry.fullWords.includes(` ${parts[0]} `)) return 10;
+    return -1;
+  }
+
+  // Exact subject code match
+  if (entry.codeCompact && entry.codeCompact === tok) return 120;
+  // Course exact match (e.g., "bca", "mba", "bpharm", "btech", "barch")
+  if (entry.courseCompact === tok || entry.courseNorm === tok) return 75;
+  // Subject code prefix match (e.g., "bcs30" or "bp101")
+  if (entry.codeCompact && /^[a-z]{2,6}\d{1,3}[a-z]?$/.test(tok) && entry.codeCompact.startsWith(tok)) return 65;
+
+  // Whole-word matches
+  if (entry.wordSet.has(tok)) {
+    if (entry.subjectWords.includes(` ${tok} `)) return 42;
+    if (entry.titleWords.includes(` ${tok} `)) return 32;
+    if (entry.metaWords.includes(` ${tok} `)) return 18;
+    return 12;
+  }
+
+  // Synonym expansion (dsa -> data structure, bpharma -> bpharm, os -> operating system, etc.)
+  const syns = SEARCH_SYNONYMS[tok];
+  if (syns) {
+    for (let i = 0; i < syns.length; i++) {
+      const s = syns[i];
+      if (s.includes(' ')) {
+        if (entry.subjectWords.includes(` ${s} `)) return 44;
+        if (entry.titleWords.includes(` ${s} `)) return 34;
+        if (entry.fullWords.includes(` ${s} `)) return 16;
+      } else {
+        if (entry.courseCompact === s || entry.courseNorm === s) return 70;
+        if (entry.wordSet.has(s)) {
+          if (entry.subjectWords.includes(` ${s} `)) return 38;
+          if (entry.titleWords.includes(` ${s} `)) return 28;
+          if (entry.metaWords.includes(` ${s} `)) return 15;
+          return 10;
+        }
+      }
+    }
+  }
+
+  // Word-prefix match ONLY for tokens >= 3 chars (prevents "os" matching "most", "ai" matching "paint", "cn" matching "scan")
+  if (tok.length >= 3) {
+    if (entry.subjectWords.includes(` ${tok}`)) return 20;
+    if (entry.titleWords.includes(` ${tok}`)) return 15;
+    if (entry.fullWords.includes(` ${tok}`)) return 8;
+  }
+
+  // Compact match for code-like tokens with >= 4 chars (e.g., "bcs301" inside title/code)
+  if (tok.length >= 4 && entry.compactAll.includes(tok)) {
+    // Avoid "btech" matching unrelated substring, and avoid "bcai501" when searching "bca" (handled above since length < 4)
+    return 10;
+  }
+
+  return -1;
+}
+
+function matchAndScoreItem(entry, parsed) {
+  let score = 0;
+  for (let i = 0; i < parsed.tokens.length; i++) {
+    const s = scoreTokenMatch(entry, parsed.tokens[i]);
+    if (s < 0) return -1;
+    score += s;
+  }
+  if (parsed.mergedCode && entry.codeCompact === parsed.mergedCode) score += 80;
+  score += entry.isLatest * 6;
+  return score;
 }
 
 function loadLibraryCatalog() {
@@ -832,7 +1023,7 @@ function loadLibraryCatalog() {
       if (item && item.id) {
         const key = String(item.id);
         libraryById.set(key, item);
-        searchIndex.set(key, buildSearchHay(item));
+        searchIndex.set(key, buildSearchEntry(item));
       }
     }
     invalidateLibraryCaches();
@@ -1114,7 +1305,7 @@ app.get('/api/library', (req, res) => {
   const unit = typeof req.query.unit === 'string' ? req.query.unit.trim() : '';
   const format = typeof req.query.format === 'string' ? req.query.format.trim().toUpperCase() : '';
   const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
-  const qTokens = q ? q.split(/\s+/).filter(Boolean).slice(0, 8) : [];
+  const parsedQ = parseSearchTokens(q);
   const sort = typeof req.query.sort === 'string' ? req.query.sort.trim() : 'default';
   const pageRaw = Number(req.query.page);
   const limitRaw = Number(req.query.limit);
@@ -1175,16 +1366,18 @@ app.get('/api/library', (req, res) => {
   }
   const subjects = Array.from(subjectMap.values()).sort((a, b) => a.name.localeCompare(b.name));
 
-  // Step 4: Apply subject/unit/format/multi-token search -> compute live type counts
+  // Step 4: Apply subject/unit/format/normalized search -> compute live type counts & relevance scores
+  const relevanceScores = parsedQ.tokens.length ? new Map() : null;
   const scopeForTypes = scopeForSubjects.filter((it) => {
     if (subject && subject !== 'All' && it.subject !== subject) return false;
     if (unit && unit !== 'All' && it.unit !== unit) return false;
     if (format && format !== 'ALL' && String(it.format || 'PDF').toUpperCase() !== format) return false;
-    if (qTokens.length) {
-      const hay = searchIndex.get(String(it.id)) || '';
-      for (let i = 0; i < qTokens.length; i += 1) {
-        if (!hay.includes(qTokens[i])) return false;
-      }
+    if (parsedQ.tokens.length) {
+      const entry = searchIndex.get(String(it.id));
+      if (!entry) return false;
+      const sc = matchAndScoreItem(entry, parsedQ);
+      if (sc < 0) return false;
+      relevanceScores.set(it.id, sc);
     }
     return true;
   });
@@ -1201,7 +1394,7 @@ app.get('/api/library', (req, res) => {
     filtered = scopeForTypes.filter((it) => it.type === type);
   }
 
-  // Step 6: Sort (skip sort when using pre-sorted 'default' order!)
+  // Step 6: Sort (use relevance ranking when searching, otherwise skip sort for pre-sorted 'default')
   let sorted = filtered;
   if (sort !== 'default') {
     sorted = filtered.slice().sort((a, b) => {
@@ -1216,6 +1409,12 @@ app.get('/api/library', (req, res) => {
         if (semCmp !== 0) return semCmp;
         return String(a.subject).localeCompare(String(b.subject));
       }
+      return defaultItemCompare(a, b);
+    });
+  } else if (relevanceScores) {
+    sorted = filtered.slice().sort((a, b) => {
+      const sDiff = (relevanceScores.get(b.id) || 0) - (relevanceScores.get(a.id) || 0);
+      if (sDiff !== 0) return sDiff;
       return defaultItemCompare(a, b);
     });
   }
@@ -1274,7 +1473,8 @@ async function resolveDlTarget(upstreamId) {
 
 function sendSniffedStream(res, item, upstreamResp, wantsInline) {
   const rawCt = (upstreamResp.headers.get('content-type') || '').toLowerCase();
-  const len = upstreamResp.headers.get('content-length');
+  const rawCe = upstreamResp.headers.get('content-encoding');
+  const len = rawCe ? null : upstreamResp.headers.get('content-length');
   const nodeStream = Readable.fromWeb(upstreamResp.body);
 
   let headerSent = false;
@@ -1296,11 +1496,11 @@ function sendSniffedStream(res, item, upstreamResp, wantsInline) {
     const disp = (wantsInline && isPdf) ? 'inline' : 'attachment';
 
     res.setHeader('Content-Type', contentType);
-    res.setHeader('Content-Disposition', `${disp}; filename="${safeFilename}"`);
+    res.setHeader('Content-Disposition', `${disp}; filename="${safeFilename}"; filename*=UTF-8''${encodeURIComponent(safeFilename)}`);
     res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Accept-Ranges', 'none');
     res.setHeader('Cache-Control', 'private, max-age=600');
     if (len && /^\d+$/.test(len)) res.setHeader('Content-Length', len);
 
@@ -1483,7 +1683,7 @@ app.post('/api/admin/library', verifyCsrf, requireAdmin, (req, res) => {
   libraryItems.unshift(newItem);
   libraryItems.sort(defaultItemCompare);
   libraryById.set(newItem.id, newItem);
-  searchIndex.set(newItem.id, buildSearchHay(newItem));
+  searchIndex.set(newItem.id, buildSearchEntry(newItem));
   invalidateLibraryCaches();
   try {
     saveLibraryCatalog();
