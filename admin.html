@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Flux — Admin Payouts &amp; Pool</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f8fafc;--surface:#ffffff;--sub:#f1f5f9;--line:#e2e8f0;--text:#0f172a;--dim:#64748b;--acc:#0d9488;--ok:#16a34a;--warn:#d97706;--bad:#dc2626}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--text);font:15px/1.55 'DM Sans',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.mono{font-family:'JetBrains Mono',monospace;font-variant-numeric:tabular-nums}
+.topbar{background:var(--surface);border-bottom:1px solid var(--line);padding:14px 24px;display:flex;justify-content:space-between;align-items:center;gap:16px}
+.topbar-left{display:flex;align-items:center;gap:18px}
+.wordmark{font:800 18px 'Plus Jakarta Sans',sans-serif;color:var(--text);text-decoration:none}
+.crumb{font-size:13px;color:var(--dim)}
+.wrap{max-width:1040px;margin:0 auto;padding:28px 20px 56px}
+h1,h2,h3{font-family:'Plus Jakarta Sans',sans-serif}
+.kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:22px}
+@media(max-width:760px){.kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px}
+.kpi label{display:block;font-size:12px;color:var(--dim);margin-bottom:4px}
+.kpi strong{font:700 24px 'JetBrains Mono',monospace;font-variant-numeric:tabular-nums}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:22px}
+@media(max-width:760px){.split{grid-template-columns:1fr}}
+input{width:100%;background:var(--surface);color:var(--text);border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;font:500 14px 'DM Sans',sans-serif;outline:none}
+input:focus{border-color:var(--acc)}
+button,a.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);border-radius:10px;padding:10px 16px;font:600 14px 'DM Sans',sans-serif;cursor:pointer;background:var(--surface);color:var(--text);text-decoration:none;white-space:nowrap}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.dark{background:var(--text);border-color:var(--text);color:#fff}
+.ok{background:#f0fdf4;border-color:#bbf7d0;color:var(--ok)}
+.bad{background:#fef2f2;border-color:#fecaca;color:var(--bad)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.dim{color:var(--dim);font-size:13px}
+.warn-text{color:var(--warn);font-size:13px;font-weight:600;margin-top:8px}
+.seg{display:flex;gap:4px;padding:4px;background:var(--sub);border-radius:10px;margin-bottom:14px}
+.seg button{flex:1;border:0;background:transparent;padding:8px;font-size:13px}
+.seg button.active{background:var(--surface);box-shadow:0 1px 3px rgba(15,23,42,.08)}
+.list{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.tx-card{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.toggle-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:14px;margin-top:14px;border-top:1px solid var(--line)}
+#err{min-height:20px;font-size:13px;font-weight:500;margin-top:10px}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-left">
+    <a class="wordmark" href="./">FLUX</a>
+    <span class="crumb">Admin / Payouts &amp; Pool</span>
+  </div>
+  <div class="row" style="margin-top:0">
+    <a class="btn" href="./">Academic Hub</a>
+    <a class="btn" href="game.html">Game</a>
+    <button id="out" type="button" hidden>Sign Out</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="login" hidden style="max-width:440px;margin:36px auto">
+    <div class="card">
+      <h1 style="font-size:22px;margin-bottom:4px">Admin Console</h1>
+      <p class="dim" style="margin-bottom:16px">Sign in with an email listed in ADMIN_EMAILS or Firebase admin password.</p>
+      <div class="seg">
+        <button type="button" id="tabOtp" class="active">Gmail OTP</button>
+        <button type="button" id="tabPw">Password</button>
+      </div>
+      <div id="otpBox">
+        <input id="oem" type="email" placeholder="Admin Gmail (you@gmail.com)" autocomplete="email">
+        <div id="otpStep2" hidden style="margin-top:10px">
+          <input id="oc" class="mono" type="text" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" autocomplete="one-time-code">
+        </div>
+        <div class="row">
+          <button class="pri" id="osend" type="button" style="flex:1">Send OTP</button>
+          <button class="pri" id="over" type="button" hidden style="flex:1">Verify &amp; Login</button>
+        </div>
+      </div>
+      <div id="pwBox" hidden>
+        <input id="em" type="email" placeholder="Admin email" autocomplete="email" style="margin-bottom:10px">
+        <input id="pw" type="password" placeholder="Password" autocomplete="current-password">
+        <div class="row"><button class="pri" id="go" type="button" style="width:100%">Login</button></div>
+      </div>
+      <p id="err"></p>
+    </div>
+  </section>
+
+  <section id="app" hidden>
+    <div class="kpi-grid">
+      <div class="card kpi"><label>Admin Pool Balance</label><strong id="pool">₹0</strong></div>
+      <div class="card kpi"><label>Total Funded</label><strong id="funded">₹0</strong></div>
+      <div class="card kpi"><label>Total Paid Out</label><strong id="paidOut">₹0</strong></div>
+      <div class="card kpi"><label>Payout Engine</label><strong id="modeVal" style="font-size:15px">Direct UPI</strong></div>
+    </div>
+
+    <div class="split">
+      <div class="card">
+        <h3>Top Up Admin Pool</h3>
+        <p class="dim" style="margin-top:4px">Add ₹100 or any pool balance. Players request withdrawals up to this pool and you pay via UPI.</p>
+        <div class="row">
+          <input id="amt" type="number" min="1" inputmode="numeric" placeholder="Amount in ₹ (e.g. 100)" style="flex:1">
+          <button class="pri" id="top" type="button">Add Funds</button>
+        </div>
+        <div class="row">
+          <button type="button" class="btn quick-fund" data-amt="100">+ ₹100</button>
+          <button type="button" class="btn quick-fund" data-amt="500">+ ₹500</button>
+          <button type="button" class="btn quick-fund" data-amt="1000">+ ₹1,000</button>
+        </div>
+        <p class="dim" style="margin-top:12px">Tap <strong>Pay in UPI</strong> on any request to open GPay / PhonePe / Paytm with the exact amount, then click <strong>Mark paid</strong>.</p>
+        <div class="warn-text" id="low" hidden></div>
+      </div>
+
+      <div class="card">
+        <h3>Pool Ledger Activity</h3>
+        <p class="dim" style="margin-top:4px">Recent pool top-ups and automated payouts.</p>
+        <div id="poolHist" class="list"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:18px">
+      <h3 id="ph">Pending Withdrawals</h3>
+      <div id="pend" class="list"></div>
+    </div>
+
+    <div class="card">
+      <h3>Completed &amp; Paid Withdrawals</h3>
+      <div id="paid" class="list"></div>
+    </div>
+  </section>
+</main>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+import {getAnalytics} from "https://www.gstatic.com/firebasejs/10.8.0/firebase-analytics.js";
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+import {getFirestore,collection,doc,query,where,limit,onSnapshot,writeBatch,setDoc,increment,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+const app=initializeApp({apiKey:"AIzaSyCOgTv7WY0W3GKRzJKs3v_qTxkxl0j7uB8",authDomain:"flux-95dc9.firebaseapp.com",projectId:"flux-95dc9",storageBucket:"flux-95dc9.firebasestorage.app",messagingSenderId:"721378573545",appId:"1:721378573545:web:d597c8e94306a4fd398478",measurementId:"G-VFMRKYQX70"});
+const analytics=getAnalytics(app);
+const auth=getAuth(app),db=getFirestore(app),$=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+
+let pool=0,totalFunded=0,totalPaidOut=0,autoPayout=true,rxOk=false,poolHistory=[];
+let pend=[],paid=[],otpPend=[],otpPaid=[],unsubs=[],fbAdmin=false,otpAdmin=false;
+
+async function api(url,opts={}){
+  const res=await fetch(url,{...opts,credentials:'include',headers:{'X-Requested-With':'XMLHttpRequest',...(opts.body?{'Content-Type':'application/json'}:{}),...(opts.headers||{})}});
+  const data=await res.json().catch(()=>({}));
+  if(!res.ok)throw new Error(data.error||'Request failed');
+  return data;
+}
+
+$('tabOtp').onclick=()=>{$('otpBox').hidden=false;$('pwBox').hidden=true;$('tabOtp').className='active';$('tabPw').className='';$('err').textContent=''};
+$('tabPw').onclick=()=>{$('otpBox').hidden=true;$('pwBox').hidden=false;$('tabPw').className='active';$('tabOtp').className='';$('err').textContent=''};
+
+$('osend').onclick=async()=>{
+  $('err').style.color='var(--dim)';$('err').textContent='Sending OTP via Brevo...';
+  try{
+    const r=await api('/api/auth/send-otp',{method:'POST',body:JSON.stringify({email:$('oem').value.trim()})});
+    $('err').style.color='var(--ok)';$('err').textContent=r.message||'OTP sent!';
+    $('otpStep2').hidden=false;$('over').hidden=false;$('oc').focus();
+  }catch(e){$('err').style.color='var(--bad)';$('err').textContent=e.message}
+};
+
+$('over').onclick=async()=>{
+  $('err').textContent='';
+  try{
+    const r=await api('/api/auth/verify-otp',{method:'POST',body:JSON.stringify({email:$('oem').value.trim(),otp:$('oc').value.trim()})});
+    if(!r.user?.isAdmin){$('err').style.color='var(--bad)';$('err').textContent='Verified, but this Gmail is not in ADMIN_EMAILS in Secrets.';return}
+    otpAdmin=true;await syncAdminState();
+  }catch(e){$('err').style.color='var(--bad)';$('err').textContent=e.message}
+};
+
+$('go').onclick=async()=>{
+  $('err').style.color='var(--bad)';$('err').textContent='';
+  try{await signInWithEmailAndPassword(auth,$('em').value.trim(),$('pw').value)}
+  catch(e){$('err').textContent='Login failed: '+e.code}
+};
+
+$('out').onclick=async()=>{
+  otpAdmin=false;
+  await Promise.all([api('/api/auth/logout',{method:'POST'}).catch(()=>{}),signOut(auth).catch(()=>{})]);
+  await syncAdminState();
+};
+
+async function loadOverview(){
+  if(!otpAdmin){otpPend=[];otpPaid=[];render();return}
+  try{
+    const r=await api('/api/admin/overview');
+    pool=r.poolBalance||0;
+    totalFunded=r.totalFunded||0;
+    totalPaidOut=r.totalPaidOut||0;
+    autoPayout=Boolean(r.autoPayout);
+    rxOk=Boolean(r.razorpayConfigured);
+    poolHistory=Array.isArray(r.poolHistory)?r.poolHistory:[];
+    const items=Array.isArray(r.items)?r.items:[];
+    otpPend=items.filter(x=>x.status==='pending').map(x=>({...x,isOtp:true}));
+    otpPaid=items.filter(x=>x.status==='paid').slice(0,25);
+    render();
+  }catch(e){}
+}
+
+async function syncAdminState(){
+  const admin=fbAdmin||otpAdmin;
+  $('login').hidden=admin;$('app').hidden=!admin;$('out').hidden=!admin;
+  if(otpAdmin)await loadOverview();
+  else render();
+}
+
+api('/api/auth/me').then(d=>{if(d.authenticated&&d.isAdmin){otpAdmin=true;syncAdminState()}}).catch(()=>{});
+
+onAuthStateChanged(auth,u=>{
+  unsubs.forEach(f=>f());unsubs=[];
+  fbAdmin=!!(u&&u.providerData.some(p=>p.providerId==='password'));
+  syncAdminState();
+  if(!fbAdmin)return;
+  const fail=e=>{$('low').hidden=false;$('low').textContent='Firestore read failed: '+e.code};
+  unsubs.push(onSnapshot(doc(db,'config','pool'),s=>{if(!otpAdmin){pool=s.exists()?(s.data().balance||0):0;render()}},fail));
+  unsubs.push(onSnapshot(query(collection(db,'withdrawals'),where('status','==','pending')),s=>{pend=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.ts?.seconds||0)-(b.ts?.seconds||0));render()},fail));
+  unsubs.push(onSnapshot(query(collection(db,'withdrawals'),where('status','==','paid'),limit(20)),s=>{paid=s.docs.map(d=>({id:d.id,...d.data()}));render()},fail));
+});
+
+function when(t){
+  if(typeof t==='number')return new Date(t).toLocaleString();
+  return t?.seconds?new Date(t.seconds*1000).toLocaleString():'just now';
+}
+
+function render(){
+  const allPend=[...pend,...otpPend];
+  const allPaid=[...paid,...otpPaid];
+  $('pool').textContent='₹'+pool;
+  $('funded').textContent='₹'+totalFunded;
+  $('paidOut').textContent='₹'+totalPaidOut;
+  $('modeVal').textContent='Direct UPI';
+
+  const need=allPend.reduce((a,r)=>a+(+r.rupees||0),0);
+  $('low').hidden=pool>=need;$('low').textContent='Pending ₹'+need+' exceeds pool ₹'+pool+'. Top up the pool.';
+  $('ph').textContent='Pending Withdrawals ('+allPend.length+(need?', ₹'+need:'')+')';
+
+  $('poolHist').innerHTML=poolHistory.map(h=>
+    '<div class="tx-card"><div><strong>'+(h.type==='fund'?'+ ':'- ')+'₹'+Number(h.amount||0)+'</strong><div class="dim">'+esc(h.note)+'</div></div><span class="mono dim">'+esc(when(h.ts))+'</span></div>'
+  ).join('')||'<p class="dim">No pool activity yet. Add ₹100 to start automated payouts.</p>';
+
+  $('pend').innerHTML=allPend.map(r=>{
+    const link='upi://pay?pa='+encodeURIComponent(r.upi)+'&pn='+encodeURIComponent(r.displayName||'Flux player')+'&am='+(+r.rupees||0)+'&cu=INR&tn='+encodeURIComponent('Flux reward');
+    return '<div class="tx-card"><div><strong class="mono" style="font-size:18px">₹'+(+r.rupees||0)+'</strong> · <span class="mono">'+esc(r.upi)+'</span><div class="dim">'+(+r.points||0).toLocaleString()+' pts · '+esc(when(r.ts))+(r.email?' · '+esc(r.email):'')+'</div></div>'+
+      '<div class="row" style="margin-top:0"><a class="btn pri" href="'+esc(link)+'">Pay in UPI</a><button type="button" data-c="'+esc(r.upi)+'">Copy</button><button type="button" class="ok" data-p="'+esc(r.id)+'" data-otp="'+(r.isOtp?'1':'0')+'">Mark paid</button><button type="button" class="bad" data-r="'+esc(r.id)+'" data-otp="'+(r.isOtp?'1':'0')+'">Reject</button></div></div>';
+  }).join('')||'<p class="dim">No pending withdrawal requests.</p>';
+
+  $('paid').innerHTML=allPaid.map(r=>
+    '<div class="tx-card"><div><strong class="mono">₹'+(+r.rupees||0)+'</strong> to <span class="mono">'+esc(r.upi)+'</span><div class="dim">'+esc(when(r.paidAt))+(r.utr?' · Ref '+esc(r.utr):'')+(r.email?' · '+esc(r.email):'')+'</div></div><span class="mono" style="color:var(--ok)">PAID</span></div>'
+  ).join('')||'<p class="dim">No completed payouts yet.</p>';
+}
+
+async function addPoolAmount(n){
+  if(!(n>0))return;
+  if(otpAdmin){
+    try{
+      await api('/api/admin/pool/fund',{method:'POST',body:JSON.stringify({amount:n})});
+      await loadOverview();
+    }catch(e){alert(e.message)}
+  }
+  if(fbAdmin){
+    await setDoc(doc(db,'config','pool'),{balance:increment(n)},{merge:true});
+  }
+}
+
+$('top').onclick=async()=>{
+  const n=Math.floor(+$('amt').value);
+  if(!(n>0))return;
+  $('amt').value='';
+  await addPoolAmount(n);
+};
+
+document.querySelectorAll('.quick-fund').forEach(b=>{
+  b.onclick=()=>addPoolAmount(+b.dataset.amt);
+});
+
+$('pend').onclick=async e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.c){try{await navigator.clipboard.writeText(b.dataset.c);b.textContent='Copied'}catch{}return}
+  const id=b.dataset.p||b.dataset.r,isOtp=b.dataset.otp==='1';
+  if(isOtp){
+    const r=otpPend.find(x=>x.id===id);if(!r)return;
+    try{
+      if(b.dataset.p){
+        if(!confirm('Mark ₹'+r.rupees+' to '+r.upi+' as paid?'))return;
+        await api('/api/admin/withdrawals/'+encodeURIComponent(id),{method:'POST',body:JSON.stringify({action:'paid'})});
+      }else{
+        if(!confirm('Reject and refund points to player?'))return;
+        await api('/api/admin/withdrawals/'+encodeURIComponent(id),{method:'POST',body:JSON.stringify({action:'reject'})});
+      }
+      await loadOverview();
+    }catch(x){alert(x.message)}
+    return;
+  }
+  const r=pend.find(x=>x.id===id);if(!r)return;
+  const bt=writeBatch(db);
+  if(b.dataset.p){
+    if(pool<r.rupees&&!confirm('Pool has only ₹'+pool+'. Mark paid anyway?'))return;
+    if(!confirm('Mark ₹'+r.rupees+' to '+r.upi+' as paid?'))return;
+    bt.update(doc(db,'withdrawals',id),{status:'paid',paidAt:serverTimestamp()});
+    bt.set(doc(db,'config','pool'),{balance:increment(-r.rupees)},{merge:true});
+  }else{
+    if(!confirm('Reject this request and give points back?'))return;
+    bt.update(doc(db,'withdrawals',id),{status:'rejected'});
+    bt.update(doc(db,'users',r.uid),{withdrawn:increment(-r.points)});
+  }
+  try{await bt.commit()}catch(x){alert('Failed: '+x.code)}
+};
+</script>
+</body>
+</html>
