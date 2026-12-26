@@ -5,7 +5,7 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     // Google (or email) accounts have an email in the token; anonymous ones do not
     function hasEmail() { return signedIn() && 'email' in request.auth.token; }
-    function isAdmin() { return signedIn() && request.auth.token.email == 'YOUR_ADMIN_EMAIL@gmail.com'; }
+    function isAdmin() { return signedIn() && request.auth.token.email == 'ashutoshs123445@gmail.com'; }
 
     // index.html study materials: everyone reads, only admin adds/deletes
     match /FluxMaterials/{id} {

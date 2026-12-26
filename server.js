@@ -18,7 +18,26 @@ const app = express();
 app.set('trust proxy', 1);
 const PORT = Number(process.env.PORT) || 3000;
 
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const OWNER_EMAIL = 'ashutoshs123445@gmail.com';
+function resolveSessionSecret() {
+  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16) {
+    return process.env.SESSION_SECRET.trim();
+  }
+  const secretPath = path.join(__dirname, 'data', '.session-secret');
+  try {
+    if (fs.existsSync(secretPath)) {
+      const saved = fs.readFileSync(secretPath, 'utf8').trim();
+      if (saved.length >= 32) return saved;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.mkdirSync(path.dirname(secretPath), { recursive: true });
+    fs.writeFileSync(secretPath, generated, { mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+const SESSION_SECRET = resolveSessionSecret();
 const COOKIE_NAME = 'flux_session';
 const OTP_TTL_MS = 10 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 30 * 1000;
@@ -58,12 +77,14 @@ app.use(express.json({ limit: '32kb' }));
 
 function getAdminSet() {
   const raw = process.env.ADMIN_EMAILS || '';
-  return new Set(
+  const set = new Set(
     raw
       .split(',')
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean)
   );
+  set.add(OWNER_EMAIL);
+  return set;
 }
 
 function normalizeEmail(raw) {
