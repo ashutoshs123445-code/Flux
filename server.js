@@ -743,7 +743,7 @@ const BRANCH_ORDER = [
   'BCA Core',
   'Architecture',
 ];
-const TYPE_ORDER = ['PYQ Papers', 'Syllabus', 'Unit Bank', 'Quantum', 'Lab Manual', 'Study Material'];
+const TYPE_ORDER = ['Unit Notes', 'PYQ Papers', 'Syllabus', 'Unit Bank', 'Quantum', 'Lab Manual', 'Study Material'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEFAULT_DL_BASE = Buffer.from('aHR0cHM6Ly93d3cuYWt0dW5vdGVzLmluL2FwaS9kb3dubG9hZC8=', 'base64').toString('utf8');
 
@@ -871,6 +871,7 @@ function sanitizeLibraryItem(it) {
     unit: String(it.unit || ''),
     format: String(it.format || 'PDF').toUpperCase(),
     description: String(it.description || ''),
+    directExternal: it.upstreamKind === 'url',
     viewUrl: `/api/library/download/${enc}?view=1`,
     downloadUrl: `/api/library/download/${enc}`,
   };

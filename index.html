@@ -1745,6 +1745,7 @@
         <div class="field" style="margin-top:0">
           <label for="laType">Category</label>
           <select id="laType" required>
+            <option>Unit Notes</option>
             <option>PYQ Papers</option>
             <option>Syllabus</option>
             <option>Unit Bank</option>
@@ -1787,24 +1788,6 @@
         <button type="submit" class="btn primary" id="laSubmitBtn">Add to Archive</button>
       </div>
     </form>
-  </div>
-</div>
-
-<!-- Built-in Document Viewer Modal -->
-<div class="overlay" id="docViewerModal" role="dialog" aria-modal="true" aria-labelledby="viewerTitle" onclick="if(event.target===this)closeDocViewer()">
-  <div class="viewer-modal">
-    <div class="viewer-head">
-      <div class="viewer-title" id="viewerTitle">Document Preview</div>
-      <div class="viewer-actions">
-        <a class="btn ghost xs" id="viewerNewTab" href="#" target="_blank" rel="noopener noreferrer">Open Tab ↗</a>
-        <button type="button" class="btn primary xs" id="viewerDownloadBtn">Download ↓</button>
-        <button type="button" class="btn ghost xs" onclick="closeDocViewer()" aria-label="Close preview">✕</button>
-      </div>
-    </div>
-    <div class="viewer-body">
-      <div class="viewer-loading hidden" id="viewerLoading">Loading document preview...</div>
-      <iframe id="viewerFrame" class="viewer-frame" title="Document Preview" allow="autoplay"></iframe>
-    </div>
   </div>
 </div>
 
@@ -2071,11 +2054,11 @@
   };
 
   // --- Synchronized Multi-Course Study Archive State & Rendering ---
-  const LIB_TYPES = ['All', 'PYQ Papers', 'Syllabus', 'Unit Bank', 'Quantum', 'Lab Manual', 'Study Material'];
+  const LIB_TYPES = ['All', 'Unit Notes', 'PYQ Papers', 'Syllabus', 'Unit Bank', 'Quantum', 'Lab Manual', 'Study Material'];
   const PRIMARY_COURSES = new Set(['B.Tech', 'B.Pharm', 'MBA', 'MCA', 'BBA', 'BCA']);
   const COURSE_DESCRIPTIONS = {
     'B.Tech': 'Engineering branches · PYQs, syllabus, unit banks & labs',
-    'B.Pharm': 'Pharmacy program · Theory notes, syllabus & PYQs',
+    'B.Pharm': 'Pharmacy · PCI 2026–27 & Sem 1–8 unit notes, syllabus & PYQs',
     'MBA': 'Management core · Case notes, syllabus & PYQs',
     'MCA': 'Computer applications · Coding, syllabus & PYQs',
     'BBA': 'Business administration · Notes, syllabus & banks',
@@ -2283,10 +2266,7 @@
   }
 
   let toastTimer = null;
-  let activeBlobUrl = '';
-  let activeViewerItem = null;
   let libFetchController = null;
-  const metaProbeCache = new Map();
 
   function showToast(msg, kind = '') {
     const el = document.getElementById('fluxToast');
@@ -2299,171 +2279,14 @@
     }, 3200);
   }
 
-  function parseFilenameFromHeader(cd, fallback) {
-    if (!cd) return fallback;
-    const mStar = cd.match(/filename\*=UTF-8''([^;]+)/i);
-    if (mStar) {
-      try { return decodeURIComponent(mStar[1].trim()); } catch {}
-    }
-    const m = cd.match(/filename="([^"]+)"/i) || cd.match(/filename=([^;]+)/i);
-    if (m && m[1]) return m[1].trim().replace(/^"|"$/g, '');
-    return fallback;
+  function buildItemLinks(it) {
+    const viewHref = safeHref(it.viewUrl || ('/api/library/download/' + encodeURIComponent(it.id) + '?view=1'));
+    const dlHref = safeHref(it.downloadUrl || ('/api/library/download/' + encodeURIComponent(it.id)));
+    const dlAttrs = it.directExternal
+      ? 'target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"'
+      : 'download';
+    return { viewHref, dlHref, dlAttrs };
   }
-
-  function triggerBlobSave(blob, filename) {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename || 'study_material.pdf';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
-  }
-
-  function openExternalTab(url) {
-    const a = document.createElement('a');
-    a.href = safeHref(url);
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    a.referrerPolicy = 'no-referrer';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  }
-
-  async function probeItemMeta(id) {
-    if (metaProbeCache.has(id)) return metaProbeCache.get(id);
-    const info = await apiCall('/api/library/download/' + encodeURIComponent(id) + '?meta=1');
-    if (metaProbeCache.size > 200) {
-      const oldest = metaProbeCache.keys().next().value;
-      if (oldest !== undefined) metaProbeCache.delete(oldest);
-    }
-    metaProbeCache.set(id, info);
-    return info;
-  }
-
-  window.closeDocViewer = function() {
-    const modal = document.getElementById('docViewerModal');
-    const frame = document.getElementById('viewerFrame');
-    const loading = document.getElementById('viewerLoading');
-    if (modal) modal.classList.remove('show');
-    if (frame) frame.src = 'about:blank';
-    if (loading) loading.classList.add('hidden');
-    if (activeBlobUrl) {
-      URL.revokeObjectURL(activeBlobUrl);
-      activeBlobUrl = '';
-    }
-    activeViewerItem = null;
-  };
-
-  window.downloadLibraryFile = async function(id, btn = null) {
-    const prevText = btn ? btn.textContent : '';
-    if (btn) { btn.disabled = true; btn.textContent = 'Preparing...'; }
-    try {
-      const info = await probeItemMeta(id);
-      if (info.mode === 'redirect') {
-        openExternalTab(info.downloadUrl || info.viewUrl);
-        showToast(info.isFolder ? 'Opening folder in a new tab.' : 'Download opened in a new tab.', 'ok');
-        return;
-      }
-      if (btn) btn.textContent = 'Downloading...';
-      const resp = await fetch('/api/library/download/' + encodeURIComponent(id), { credentials: 'include' });
-      if (!resp.ok) {
-        let errMsg = 'Download failed. Please try again.';
-        try {
-          const j = await resp.json();
-          if (j && j.error) errMsg = j.error;
-        } catch {}
-        throw new Error(errMsg);
-      }
-      const ct = (resp.headers.get('content-type') || '').toLowerCase();
-      const realName = parseFilenameFromHeader(resp.headers.get('content-disposition'), info.filename || 'study_material.pdf');
-      const rawBlob = await resp.blob();
-      const finalBlob = ct.includes('zip')
-        ? new Blob([rawBlob], { type: 'application/zip' })
-        : (ct.includes('pdf') ? new Blob([rawBlob], { type: 'application/pdf' }) : rawBlob);
-      triggerBlobSave(finalBlob, realName);
-      showToast(`Saved ${realName}`, 'ok');
-    } catch (err) {
-      showToast(err?.message || 'Could not download file. Please try again.', 'err');
-    } finally {
-      if (btn) { btn.disabled = false; btn.textContent = prevText; }
-    }
-  };
-
-  window.openLibraryFile = async function(id, title = 'Document Preview', btn = null) {
-    const prevText = btn ? btn.textContent : '';
-    if (btn) { btn.disabled = true; btn.textContent = 'Opening...'; }
-    try {
-      const info = await probeItemMeta(id);
-      if (info.mode === 'redirect') {
-        if (info.isFolder || !info.isDriveFile) {
-          openExternalTab(info.viewUrl);
-          showToast(info.isFolder ? 'Opened folder in a new tab.' : 'Opened PDF in a new tab.', 'ok');
-          return;
-        }
-        // Google Drive PDF -> clean in-app preview modal with direct tab & download fallback
-        activeViewerItem = { id, title, info };
-        document.getElementById('viewerTitle').textContent = title || info.filename || 'Document Preview';
-        document.getElementById('viewerNewTab').href = safeHref(info.viewUrl);
-        document.getElementById('viewerDownloadBtn').onclick = () => window.downloadLibraryFile(id, document.getElementById('viewerDownloadBtn'));
-        document.getElementById('viewerLoading').classList.add('hidden');
-        document.getElementById('viewerFrame').src = safeHref(info.previewUrl);
-        document.getElementById('docViewerModal').classList.add('show');
-        return;
-      }
-
-      if (info.format === 'ZIP') {
-        showToast('This pack is a ZIP archive — downloading now.');
-        await window.downloadLibraryFile(id, btn);
-        return;
-      }
-
-      // Streamable file: fetch first so ZIPs never open a broken blank tab & PDFs render cleanly in modal
-      activeViewerItem = { id, title, info };
-      document.getElementById('viewerTitle').textContent = title || info.filename || 'Document Preview';
-      document.getElementById('viewerNewTab').href = safeHref('/api/library/download/' + encodeURIComponent(id) + '?view=1');
-      document.getElementById('viewerDownloadBtn').onclick = () => window.downloadLibraryFile(id, document.getElementById('viewerDownloadBtn'));
-      document.getElementById('viewerLoading').classList.remove('hidden');
-      document.getElementById('docViewerModal').classList.add('show');
-
-      const resp = await fetch('/api/library/download/' + encodeURIComponent(id) + '?view=1', { credentials: 'include' });
-      if (!resp.ok) {
-        let errMsg = 'Could not open file. Please try again.';
-        try {
-          const j = await resp.json();
-          if (j && j.error) errMsg = j.error;
-        } catch {}
-        throw new Error(errMsg);
-      }
-
-      const ct = (resp.headers.get('content-type') || '').toLowerCase();
-      const realName = parseFilenameFromHeader(resp.headers.get('content-disposition'), info.filename || 'document.pdf');
-      const rawBlob = await resp.blob();
-
-      if (ct.includes('zip') || /\.zip$/i.test(realName)) {
-        window.closeDocViewer();
-        info.format = 'ZIP';
-        metaProbeCache.set(id, info);
-        triggerBlobSave(new Blob([rawBlob], { type: 'application/zip' }), realName);
-        showToast(`This pack is a ZIP archive — saved ${realName}`, 'ok');
-        return;
-      }
-
-      const pdfBlob = new Blob([rawBlob], { type: 'application/pdf' });
-      if (activeBlobUrl) URL.revokeObjectURL(activeBlobUrl);
-      activeBlobUrl = URL.createObjectURL(pdfBlob);
-      document.getElementById('viewerNewTab').href = activeBlobUrl;
-      document.getElementById('viewerFrame').src = activeBlobUrl;
-      document.getElementById('viewerLoading').classList.add('hidden');
-    } catch (err) {
-      window.closeDocViewer();
-      showToast(err?.message || 'Could not open file right now.', 'err');
-    } finally {
-      if (btn) { btn.disabled = false; btn.textContent = prevText; }
-    }
-  };
 
   function renderItems(items) {
     const container = document.getElementById('libContainer');
@@ -2480,12 +2303,13 @@
           : `<span class="lib-row-code muted">—</span>`;
         const isFolder = it.format === 'FOLDER';
         const isZip = it.format === 'ZIP';
+        const { viewHref, dlHref, dlAttrs } = buildItemLinks(it);
         const openBtn = isZip
           ? ''
-          : `<button type="button" class="btn primary xs" onclick="openLibraryFile('${esc(it.id)}', '${esc(it.title).replace(/'/g, '&#39;')}', this)">${isFolder ? 'Open ↗' : 'Open'}</button>`;
+          : `<a class="btn primary xs" href="${viewHref}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${isFolder ? 'Open ↗' : 'Open PDF'}</a>`;
         const dlBtn = isFolder
           ? ''
-          : `<button type="button" class="btn ${isZip ? 'primary' : 'ghost'} xs" onclick="downloadLibraryFile('${esc(it.id)}', this)">${isZip ? 'ZIP ↓' : 'PDF ↓'}</button>`;
+          : `<a class="btn ${isZip ? 'primary' : 'ghost'} xs" href="${dlHref}" ${dlAttrs}>${isZip ? 'ZIP ↓' : 'Download ↓'}</a>`;
         const locParts = [it.course || 'B.Tech', it.branch];
         if (it.semester) locParts.push(`Sem ${it.semester}`);
         return `
@@ -2529,12 +2353,13 @@
         metaParts.push(`<span class="mono">${esc(it.format)}</span>`);
         const isFolder = it.format === 'FOLDER';
         const isZip = it.format === 'ZIP';
+        const { viewHref, dlHref, dlAttrs } = buildItemLinks(it);
         const openBtn = isZip
           ? ''
-          : `<button type="button" class="btn primary sm" onclick="openLibraryFile('${esc(it.id)}', '${esc(it.title).replace(/'/g, '&#39;')}', this)">${isFolder ? 'Open Folder ↗' : 'Open PDF'}</button>`;
+          : `<a class="btn primary sm" href="${viewHref}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${isFolder ? 'Open Folder ↗' : 'Open PDF'}</a>`;
         const dlBtn = isFolder
           ? ''
-          : `<button type="button" class="btn ${isZip ? 'primary' : 'ghost'} sm" onclick="downloadLibraryFile('${esc(it.id)}', this)">${isZip ? 'Download ZIP ↓' : 'Download ↓'}</button>`;
+          : `<a class="btn ${isZip ? 'primary' : 'ghost'} sm" href="${dlHref}" ${dlAttrs}>${isZip ? 'Download ZIP ↓' : 'Download ↓'}</a>`;
         return `
           <article class="lib-card">
             <div class="lib-meta">${metaParts.join('<span aria-hidden="true">·</span>')}</div>
@@ -2927,7 +2752,6 @@
     document.getElementById('loginModal').classList.remove('show');
     document.getElementById('accountModal').classList.remove('show');
     document.getElementById('profileSetupModal').classList.remove('show');
-    if (typeof window.closeDocViewer === 'function') window.closeDocViewer();
   };
   window.openAddModal = () => document.getElementById('addModal').classList.add('show');
   window.openLogin = () => document.getElementById('loginModal').classList.add('show');
