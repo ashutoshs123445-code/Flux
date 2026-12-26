@@ -5,6 +5,7 @@ import https from 'https';
 import express from 'express';
 import crypto from 'crypto';
 import path from 'path';
+import zlib from 'zlib';
 import { Readable } from 'stream';
 import { fileURLToPath } from 'url';
 
@@ -701,6 +702,24 @@ app.post('/api/admin/withdrawals/:id', verifyCsrf, requireAdmin, (req, res) => {
 // --- Private Notes Library Catalog & Streaming Proxy ---
 
 const CATALOG_PATH = path.join(__dirname, 'data', 'notes-catalog.json');
+const COURSE_ORDER = [
+  'B.Tech',
+  'B.Pharm',
+  'MBA',
+  'MCA',
+  'BBA',
+  'BCA',
+  'M.Tech',
+  'M.Pharm',
+  'MBA (Integrated)',
+  'MCA (Integrated)',
+  'M.Tech (Integrated)',
+  'B.Arch',
+  'BHMCT',
+  'BFA',
+  'BFAD',
+  'B.Voc',
+];
 const BRANCH_ORDER = [
   'First Year (2026-27)',
   'First Year (Common)',
@@ -708,40 +727,121 @@ const BRANCH_ORDER = [
   'IT',
   'AI & ML',
   'CSE (AI)',
+  'Data Science',
+  'Cyber Security',
   'ECE',
   'EEE',
+  'Electrical (EE)',
   'Mechanical (ME)',
   'Civil (CE)',
+  'Chemical',
+  'Biotech',
+  'Pharmacy',
+  'MBA Core',
+  'MCA Core',
+  'BBA Core',
+  'BCA Core',
+  'Architecture',
 ];
-const TYPE_ORDER = ['Syllabus', 'PYQ Papers', 'Unit Bank', 'Lab Manual', 'Study Material'];
+const TYPE_ORDER = ['PYQ Papers', 'Syllabus', 'Unit Bank', 'Quantum', 'Lab Manual', 'Study Material'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEFAULT_DL_BASE = Buffer.from('aHR0cHM6Ly93d3cuYWt0dW5vdGVzLmluL2FwaS9kb3dubG9hZC8=', 'base64').toString('utf8');
 
 let libraryItems = [];
 const libraryById = new Map();
+const searchIndex = new Map();
+const dlResolveCache = new Map(); // upstreamId -> { url, exp }
+const libraryQueryCache = new Map(); // queryString -> { json, gz }
+const QUERY_CACHE_MAX = 150;
+let metaCache = null; // { json, gz, etag }
+
+function typeRank(t) {
+  const idx = TYPE_ORDER.indexOf(t);
+  return idx === -1 ? 99 : idx;
+}
+
+function courseRank(c) {
+  const idx = COURSE_ORDER.indexOf(c || 'B.Tech');
+  return idx === -1 ? 99 : idx;
+}
+
+function defaultItemCompare(a, b) {
+  const cCmp = courseRank(a.course) - courseRank(b.course);
+  if (cCmp !== 0) return cCmp;
+  const semCmp = (Number(a.semester) || 0) - (Number(b.semester) || 0);
+  if (semCmp !== 0) return semCmp;
+  const subCmp = String(a.subject).localeCompare(String(b.subject));
+  if (subCmp !== 0) return subCmp;
+  const tCmp = typeRank(a.type) - typeRank(b.type);
+  if (tCmp !== 0) return tCmp;
+  return String(a.unit || a.title).localeCompare(String(b.unit || b.title), undefined, { numeric: true });
+}
+
+function invalidateLibraryCaches() {
+  metaCache = null;
+  libraryQueryCache.clear();
+}
+
+function sendMaybeGzip(req, res, payloadBuf, gzBuf, contentType, cacheControl = 'public, max-age=120', etag = '') {
+  if (etag) {
+    res.setHeader('ETag', etag);
+    const inm = req.headers['if-none-match'];
+    if (inm && inm === etag) {
+      return res.status(304).end();
+    }
+  }
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('Cache-Control', cacheControl);
+  res.setHeader('Vary', 'Accept-Encoding');
+  const acceptEnc = String(req.headers['accept-encoding'] || '');
+  if (gzBuf && /\bgzip\b/i.test(acceptEnc)) {
+    res.setHeader('Content-Encoding', 'gzip');
+    return res.send(gzBuf);
+  }
+  return res.send(payloadBuf);
+}
+
+function buildSearchHay(item) {
+  const branches = Array.isArray(item.branches) ? item.branches.join(' ') : (item.branch || '');
+  return `${item.title || ''} ${item.subject || ''} ${item.subjectCode || ''} ${item.course || 'B.Tech'} ${item.branch || ''} ${branches} ${item.type || ''} ${item.unit || ''} ${item.description || ''}`.toLowerCase();
+}
 
 function loadLibraryCatalog() {
   try {
     if (!fs.existsSync(CATALOG_PATH)) {
       libraryItems = [];
       libraryById.clear();
+      searchIndex.clear();
+      invalidateLibraryCaches();
       return;
     }
     const raw = JSON.parse(fs.readFileSync(CATALOG_PATH, 'utf8'));
     if (!Array.isArray(raw)) {
       libraryItems = [];
       libraryById.clear();
+      searchIndex.clear();
+      invalidateLibraryCaches();
       return;
     }
     libraryItems = raw;
+    // Pre-sort once at load so default /api/library queries skip sorting 11,855 items
+    libraryItems.sort(defaultItemCompare);
     libraryById.clear();
+    searchIndex.clear();
     for (const item of libraryItems) {
-      if (item && item.id) libraryById.set(String(item.id), item);
+      if (item && item.id) {
+        const key = String(item.id);
+        libraryById.set(key, item);
+        searchIndex.set(key, buildSearchHay(item));
+      }
     }
+    invalidateLibraryCaches();
   } catch (err) {
     console.error('Failed to load notes catalog:', err?.message || err);
     libraryItems = [];
     libraryById.clear();
+    searchIndex.clear();
+    invalidateLibraryCaches();
   }
 }
 
@@ -751,6 +851,7 @@ function saveLibraryCatalog() {
   const tmpPath = `${CATALOG_PATH}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(libraryItems), 'utf8');
   fs.renameSync(tmpPath, CATALOG_PATH);
+  invalidateLibraryCaches();
 }
 
 function sanitizeLibraryItem(it) {
@@ -761,6 +862,7 @@ function sanitizeLibraryItem(it) {
     title: String(it.title || 'Untitled Material'),
     subject: String(it.subject || 'General'),
     subjectCode: String(it.subjectCode || ''),
+    course: String(it.course || 'B.Tech'),
     branch: String(it.branch || 'General'),
     branches: Array.isArray(it.branches) && it.branches.length ? it.branches.map(String) : [String(it.branch || 'General')],
     year: String(it.year || ''),
@@ -774,8 +876,9 @@ function sanitizeLibraryItem(it) {
   };
 }
 
-function buildSafeFilename(item, fallbackExt = 'pdf') {
-  const ext = (item.format || fallbackExt).toLowerCase() === 'zip' ? 'zip' : 'pdf';
+function buildSafeFilename(item, fallbackExt = 'pdf', forcedExt = '') {
+  const rawExt = (forcedExt || item.format || fallbackExt).toLowerCase();
+  const ext = rawExt === 'zip' ? 'zip' : 'pdf';
   const parts = [item.subjectCode, item.subject, item.title].filter(Boolean);
   let base = parts[0] && parts[2]
     ? `${parts[0]}_${parts[2]}`
@@ -787,6 +890,50 @@ function buildSafeFilename(item, fallbackExt = 'pdf') {
     .slice(0, 96);
   if (!base) base = 'study_material';
   return `${base}.${ext}`;
+}
+
+function extractDriveFileId(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl));
+    if (!/drive\.google\.com$/i.test(u.hostname)) return '';
+    if (/\/drive\/folders\//i.test(u.pathname)) return '';
+    const m = u.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/);
+    if (m) return m[1];
+    const idParam = u.searchParams.get('id');
+    if (idParam && /^[a-zA-Z0-9_-]{10,}$/.test(idParam)) return idParam;
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+function resolveExternalUrls(rawUrl) {
+  const driveId = extractDriveFileId(rawUrl);
+  if (driveId) {
+    return {
+      isDriveFile: true,
+      viewUrl: `https://drive.google.com/file/d/${driveId}/view`,
+      previewUrl: `https://drive.google.com/file/d/${driveId}/preview`,
+      downloadUrl: `https://drive.google.com/uc?export=download&id=${driveId}`,
+    };
+  }
+  return {
+    isDriveFile: false,
+    viewUrl: rawUrl,
+    previewUrl: rawUrl,
+    downloadUrl: rawUrl,
+  };
+}
+
+function sniffFormatFromBytes(bytes, fallbackFormat, rawCt = '') {
+  if (bytes && bytes.length >= 4) {
+    if (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) return 'PDF'; // %PDF
+    if (bytes[0] === 0x50 && bytes[1] === 0x4b && (bytes[2] === 0x03 || bytes[2] === 0x05 || bytes[2] === 0x07)) return 'ZIP'; // PK..
+  }
+  const ct = String(rawCt || '').toLowerCase();
+  if (ct.includes('zip') || ct.includes('x-zip')) return 'ZIP';
+  if (ct.includes('pdf')) return 'PDF';
+  return String(fallbackFormat || 'PDF').toUpperCase() === 'ZIP' ? 'ZIP' : 'PDF';
 }
 
 function semesterToYear(sem) {
@@ -820,19 +967,59 @@ function itemMatchesBranch(item, branch) {
   return Array.isArray(item.branches) && item.branches.includes(branch);
 }
 
+function sortByOrder(list, orderArr, keyFn = (x) => x.name) {
+  return list.sort((a, b) => {
+    const ka = keyFn(a);
+    const kb = keyFn(b);
+    const ia = orderArr.indexOf(ka);
+    const ib = orderArr.indexOf(kb);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return String(ka).localeCompare(String(kb));
+  });
+}
+
+function itemMatchesCourse(item, course) {
+  if (!course || course === 'All') return true;
+  return String(item.course || 'B.Tech') === course;
+}
+
 loadLibraryCatalog();
 
-app.get('/api/library/meta', (_req, res) => {
+app.get('/api/library/meta', (req, res) => {
+  if (metaCache) {
+    return sendMaybeGzip(req, res, metaCache.json, metaCache.gz, 'application/json; charset=utf-8', 'public, max-age=300', metaCache.etag);
+  }
+
+  const courseMap = new Map();
   const branchMap = new Map();
   const typeMap = new Map();
   const formatMap = new Map();
   const semMap = new Map();
 
   for (const item of libraryItems) {
+    const course = String(item.course || 'B.Tech');
     const branches = Array.isArray(item.branches) && item.branches.length ? item.branches : [item.branch];
     const sem = Number(item.semester) || 0;
+
+    if (!courseMap.has(course)) {
+      courseMap.set(course, {
+        name: course,
+        count: 0,
+        semesters: new Set(),
+        subjects: new Set(),
+        branchCounts: new Map(),
+      });
+    }
+    const cEntry = courseMap.get(course);
+    cEntry.count += 1;
+    if (sem > 0) cEntry.semesters.add(sem);
+    if (item.subject) cEntry.subjects.add(item.subject);
+
     for (const b of new Set(branches)) {
       if (!b) continue;
+      cEntry.branchCounts.set(b, (cEntry.branchCounts.get(b) || 0) + 1);
       if (!branchMap.has(b)) {
         branchMap.set(b, { name: b, count: 0, semesters: new Set(), subjects: new Set() });
       }
@@ -856,21 +1043,30 @@ app.get('/api/library/meta', (_req, res) => {
     }
   }
 
-  const branches = Array.from(branchMap.values())
-    .map((b) => ({
+  const courses = sortByOrder(
+    Array.from(courseMap.values()).map((c) => ({
+      name: c.name,
+      count: c.count,
+      branchCount: c.branchCounts.size,
+      subjectCount: c.subjects.size,
+      semesters: Array.from(c.semesters).sort((a, z) => a - z),
+      branches: sortByOrder(
+        Array.from(c.branchCounts.entries()).map(([name, count]) => ({ name, count })),
+        BRANCH_ORDER
+      ),
+    })),
+    COURSE_ORDER
+  );
+
+  const branches = sortByOrder(
+    Array.from(branchMap.values()).map((b) => ({
       name: b.name,
       count: b.count,
       subjectCount: b.subjects.size,
       semesters: Array.from(b.semesters).sort((a, z) => a - z),
-    }))
-    .sort((a, b) => {
-      const ia = BRANCH_ORDER.indexOf(a.name);
-      const ib = BRANCH_ORDER.indexOf(b.name);
-      if (ia !== -1 && ib !== -1) return ia - ib;
-      if (ia !== -1) return -1;
-      if (ib !== -1) return 1;
-      return a.name.localeCompare(b.name);
-    });
+    })),
+    BRANCH_ORDER
+  );
 
   const types = Array.from(typeMap.entries())
     .map(([name, count]) => ({ name, count }))
@@ -889,17 +1085,25 @@ app.get('/api/library/meta', (_req, res) => {
 
   const semesters = Array.from(semMap.values()).sort((a, b) => a.semester - b.semester);
 
-  return res.json({
+  const payload = JSON.stringify({
     ok: true,
     total: libraryItems.length,
+    courses,
     branches,
     types,
     formats,
     semesters,
   });
+  const jsonBuf = Buffer.from(payload, 'utf8');
+  const gzBuf = zlib.gzipSync(jsonBuf);
+  const etag = `"meta-${crypto.createHash('sha1').update(jsonBuf).digest('hex').slice(0, 14)}"`;
+  metaCache = { json: jsonBuf, gz: gzBuf, etag };
+
+  return sendMaybeGzip(req, res, jsonBuf, gzBuf, 'application/json; charset=utf-8', 'public, max-age=300', etag);
 });
 
 app.get('/api/library', (req, res) => {
+  const course = typeof req.query.course === 'string' ? req.query.course.trim() : '';
   const branch = typeof req.query.branch === 'string' ? req.query.branch.trim() : '';
   const year = typeof req.query.year === 'string' ? req.query.year.trim() : '';
   const semRaw = Number(req.query.semester);
@@ -909,15 +1113,52 @@ app.get('/api/library', (req, res) => {
   const unit = typeof req.query.unit === 'string' ? req.query.unit.trim() : '';
   const format = typeof req.query.format === 'string' ? req.query.format.trim().toUpperCase() : '';
   const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+  const qTokens = q ? q.split(/\s+/).filter(Boolean).slice(0, 8) : [];
   const sort = typeof req.query.sort === 'string' ? req.query.sort.trim() : 'default';
   const pageRaw = Number(req.query.page);
   const limitRaw = Number(req.query.limit);
   const page = Number.isFinite(pageRaw) && pageRaw >= 1 ? Math.floor(pageRaw) : 1;
   const limit = Number.isFinite(limitRaw) && limitRaw >= 1 ? Math.min(100, Math.floor(limitRaw)) : 24;
 
-  // Step 1: Filter by branch/year/semester for dynamic subject dropdown
-  const scopeForSubjects = libraryItems.filter((it) => {
-    if (!itemMatchesBranch(it, branch)) return false;
+  const cacheKey = `${course}|${branch}|${year}|${semester}|${subject}|${type}|${unit}|${format}|${q}|${sort}|${page}|${limit}`;
+  const cached = libraryQueryCache.get(cacheKey);
+  if (cached) {
+    libraryQueryCache.delete(cacheKey);
+    libraryQueryCache.set(cacheKey, cached);
+    return sendMaybeGzip(req, res, cached.json, cached.gz, 'application/json; charset=utf-8', 'public, max-age=60');
+  }
+
+  // Step 1: Course scope -> build available branches
+  const scopeForBranches = course && course !== 'All'
+    ? libraryItems.filter((it) => itemMatchesCourse(it, course))
+    : libraryItems;
+
+  const branchCountMap = new Map();
+  for (const it of scopeForBranches) {
+    const bList = Array.isArray(it.branches) && it.branches.length ? it.branches : [it.branch];
+    for (const b of new Set(bList)) {
+      if (!b) continue;
+      branchCountMap.set(b, (branchCountMap.get(b) || 0) + 1);
+    }
+  }
+  const branches = sortByOrder(
+    Array.from(branchCountMap.entries()).map(([name, count]) => ({ name, count })),
+    BRANCH_ORDER
+  );
+
+  // Step 2: Course + Branch scope -> build available semesters
+  const scopeForSemesters = scopeForBranches.filter((it) => itemMatchesBranch(it, branch));
+  const semCountMap = new Map();
+  for (const it of scopeForSemesters) {
+    const s = Number(it.semester) || 0;
+    if (s > 0) semCountMap.set(s, (semCountMap.get(s) || 0) + 1);
+  }
+  const semesters = Array.from(semCountMap.entries())
+    .map(([sem, count]) => ({ semester: sem, count }))
+    .sort((a, b) => a.semester - b.semester);
+
+  // Step 3: Course + Branch + Year + Semester scope -> build available subjects
+  const scopeForSubjects = scopeForSemesters.filter((it) => {
     if (year && year !== 'All' && it.year !== year) return false;
     if (semester > 0 && Number(it.semester) !== semester) return false;
     return true;
@@ -933,14 +1174,16 @@ app.get('/api/library', (req, res) => {
   }
   const subjects = Array.from(subjectMap.values()).sort((a, b) => a.name.localeCompare(b.name));
 
-  // Step 2: Apply subject/unit/format/search for live type counts
+  // Step 4: Apply subject/unit/format/multi-token search -> compute live type counts
   const scopeForTypes = scopeForSubjects.filter((it) => {
     if (subject && subject !== 'All' && it.subject !== subject) return false;
     if (unit && unit !== 'All' && it.unit !== unit) return false;
     if (format && format !== 'ALL' && String(it.format || 'PDF').toUpperCase() !== format) return false;
-    if (q) {
-      const hay = `${it.title} ${it.subject} ${it.subjectCode} ${it.branch} ${it.type} ${it.unit} ${it.description}`.toLowerCase();
-      if (!hay.includes(q)) return false;
+    if (qTokens.length) {
+      const hay = searchIndex.get(String(it.id)) || '';
+      for (let i = 0; i < qTokens.length; i += 1) {
+        if (!hay.includes(qTokens[i])) return false;
+      }
     }
     return true;
   });
@@ -951,37 +1194,30 @@ app.get('/api/library', (req, res) => {
     typeCounts[t] = (typeCounts[t] || 0) + 1;
   }
 
-  // Step 3: Filter by type
+  // Step 5: Filter by type
   let filtered = scopeForTypes;
   if (type && type !== 'All') {
     filtered = scopeForTypes.filter((it) => it.type === type);
   }
 
-  // Step 4: Sort
-  const typeRank = (t) => {
-    const idx = TYPE_ORDER.indexOf(t);
-    return idx === -1 ? 99 : idx;
-  };
-  const sorted = filtered.slice().sort((a, b) => {
-    if (sort === 'title') return String(a.title).localeCompare(String(b.title));
-    if (sort === 'subject') {
-      const sCmp = String(a.subject).localeCompare(String(b.subject));
-      if (sCmp !== 0) return sCmp;
-      return typeRank(a.type) - typeRank(b.type);
-    }
-    if (sort === 'semester') {
-      const semCmp = (Number(a.semester) || 0) - (Number(b.semester) || 0);
-      if (semCmp !== 0) return semCmp;
-      return String(a.subject).localeCompare(String(b.subject));
-    }
-    const semCmp = (Number(a.semester) || 0) - (Number(b.semester) || 0);
-    if (semCmp !== 0) return semCmp;
-    const subCmp = String(a.subject).localeCompare(String(b.subject));
-    if (subCmp !== 0) return subCmp;
-    const tCmp = typeRank(a.type) - typeRank(b.type);
-    if (tCmp !== 0) return tCmp;
-    return String(a.unit || a.title).localeCompare(String(b.unit || b.title), undefined, { numeric: true });
-  });
+  // Step 6: Sort (skip sort when using pre-sorted 'default' order!)
+  let sorted = filtered;
+  if (sort !== 'default') {
+    sorted = filtered.slice().sort((a, b) => {
+      if (sort === 'title') return String(a.title).localeCompare(String(b.title));
+      if (sort === 'subject') {
+        const sCmp = String(a.subject).localeCompare(String(b.subject));
+        if (sCmp !== 0) return sCmp;
+        return typeRank(a.type) - typeRank(b.type);
+      }
+      if (sort === 'semester') {
+        const semCmp = (Number(a.semester) || 0) - (Number(b.semester) || 0);
+        if (semCmp !== 0) return semCmp;
+        return String(a.subject).localeCompare(String(b.subject));
+      }
+      return defaultItemCompare(a, b);
+    });
+  }
 
   const total = sorted.length;
   const totalPages = Math.max(1, Math.ceil(total / limit));
@@ -989,17 +1225,122 @@ app.get('/api/library', (req, res) => {
   const start = (safePage - 1) * limit;
   const items = sorted.slice(start, start + limit).map(sanitizeLibraryItem);
 
-  return res.json({
+  const jsonBuf = Buffer.from(JSON.stringify({
     ok: true,
     items,
     total,
     page: safePage,
     limit,
     totalPages,
+    branches,
+    semesters,
     subjects,
     typeCounts,
-  });
+  }), 'utf8');
+  const gzBuf = jsonBuf.length > 1024 ? zlib.gzipSync(jsonBuf) : null;
+
+  if (libraryQueryCache.size >= QUERY_CACHE_MAX) {
+    const oldest = libraryQueryCache.keys().next().value;
+    if (oldest !== undefined) libraryQueryCache.delete(oldest);
+  }
+  libraryQueryCache.set(cacheKey, { json: jsonBuf, gz: gzBuf });
+
+  return sendMaybeGzip(req, res, jsonBuf, gzBuf, 'application/json; charset=utf-8', 'public, max-age=60');
 });
+
+async function resolveDlTarget(upstreamId) {
+  const now = Date.now();
+  const cached = dlResolveCache.get(upstreamId);
+  if (cached && cached.exp > now) return { url: cached.url, directResp: null };
+
+  const base = (process.env.LIBRARY_DL_BASE || DEFAULT_DL_BASE).replace(/\/?$/, '/');
+  const resolveResp = await fetch(`${base}${encodeURIComponent(upstreamId)}`, {
+    method: 'GET',
+    redirect: 'manual',
+    signal: AbortSignal.timeout(12000),
+  });
+  const loc = resolveResp.headers.get('location');
+  if (loc && isSafeExternalUrl(loc)) {
+    if (dlResolveCache.size > 400) {
+      const oldest = dlResolveCache.keys().next().value;
+      if (oldest !== undefined) dlResolveCache.delete(oldest);
+    }
+    dlResolveCache.set(upstreamId, { url: loc, exp: now + 45000 });
+    return { url: loc, directResp: null };
+  }
+  return { url: '', directResp: resolveResp };
+}
+
+function sendSniffedStream(res, item, upstreamResp, wantsInline) {
+  const rawCt = (upstreamResp.headers.get('content-type') || '').toLowerCase();
+  const len = upstreamResp.headers.get('content-length');
+  const nodeStream = Readable.fromWeb(upstreamResp.body);
+
+  let headerSent = false;
+  let initialChunks = [];
+  let initialBytes = 0;
+
+  const flushHeaders = (probeBuf) => {
+    if (headerSent) return;
+    headerSent = true;
+    const realFormat = sniffFormatFromBytes(probeBuf, item.format, rawCt);
+    if (realFormat && String(item.format || '').toUpperCase() !== 'FOLDER' && String(item.format || '').toUpperCase() !== realFormat) {
+      item.format = realFormat;
+      invalidateLibraryCaches();
+    }
+    const isZip = realFormat === 'ZIP';
+    const isPdf = realFormat === 'PDF';
+    const contentType = isZip ? 'application/zip' : (isPdf ? 'application/pdf' : (rawCt || 'application/octet-stream'));
+    const safeFilename = buildSafeFilename(item, isZip ? 'zip' : 'pdf', isZip ? 'zip' : 'pdf');
+    const disp = (wantsInline && isPdf) ? 'inline' : 'attachment';
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', `${disp}; filename="${safeFilename}"`);
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'private, max-age=600');
+    if (len && /^\d+$/.test(len)) res.setHeader('Content-Length', len);
+
+    for (const chunk of initialChunks) res.write(chunk);
+    initialChunks = [];
+  };
+
+  nodeStream.on('data', (chunk) => {
+    if (!headerSent) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      initialChunks.push(buf);
+      initialBytes += buf.length;
+      if (initialBytes >= 8) {
+        flushHeaders(Buffer.concat(initialChunks).subarray(0, 8));
+      }
+    } else if (!res.write(chunk)) {
+      nodeStream.pause();
+      res.once('drain', () => nodeStream.resume());
+    }
+  });
+
+  nodeStream.on('end', () => {
+    if (!headerSent) {
+      flushHeaders(initialChunks.length ? Buffer.concat(initialChunks).subarray(0, 8) : Buffer.alloc(0));
+    }
+    res.end();
+  });
+
+  nodeStream.on('error', (err) => {
+    console.error('Stream read error:', err?.message || err);
+    if (!res.headersSent) {
+      res.status(502).json({ ok: false, error: 'File stream interrupted. Please try again.' });
+    } else {
+      res.end();
+    }
+  });
+
+  res.on('close', () => {
+    if (!res.writableEnded) nodeStream.destroy();
+  });
+}
 
 app.get('/api/library/download/:id', async (req, res) => {
   const id = String(req.params.id || '').trim();
@@ -1008,8 +1349,43 @@ app.get('/api/library/download/:id', async (req, res) => {
     return res.status(404).json({ ok: false, error: 'Material not found.' });
   }
 
-  const inline = req.query.view === '1' && String(item.format || 'PDF').toUpperCase() === 'PDF';
-  const safeFilename = buildSafeFilename(item);
+  const wantsMeta = req.query.meta === '1';
+  const wantsInline = req.query.view === '1';
+  const wantsPreview = req.query.preview === '1';
+
+  // Fast metadata probe so frontend handles redirects vs streams with zero bounce-back
+  if (wantsMeta) {
+    const fmt = String(item.format || 'PDF').toUpperCase();
+    const enc = encodeURIComponent(id);
+    if (item.upstreamKind === 'url' && item.upstreamUrl && isSafeExternalUrl(item.upstreamUrl)) {
+      const ext = resolveExternalUrls(item.upstreamUrl);
+      return res.json({
+        ok: true,
+        id,
+        mode: 'redirect',
+        format: fmt,
+        isFolder: fmt === 'FOLDER',
+        isDriveFile: ext.isDriveFile,
+        filename: buildSafeFilename(item),
+        viewUrl: ext.viewUrl,
+        previewUrl: ext.previewUrl,
+        downloadUrl: ext.downloadUrl,
+      });
+    }
+    return res.json({
+      ok: true,
+      id,
+      mode: 'stream',
+      format: fmt,
+      isFolder: false,
+      isDriveFile: false,
+      filename: buildSafeFilename(item),
+      viewUrl: `/api/library/download/${enc}?view=1`,
+      previewUrl: `/api/library/download/${enc}?view=1`,
+      downloadUrl: `/api/library/download/${enc}`,
+    });
+  }
+
   let targetUrl = '';
 
   try {
@@ -1018,23 +1394,11 @@ app.get('/api/library/download/:id', async (req, res) => {
       if (!UUID_RE.test(upstreamId)) {
         return res.status(404).json({ ok: false, error: 'Document link unavailable.' });
       }
-      const base = (process.env.LIBRARY_DL_BASE || DEFAULT_DL_BASE).replace(/\/?$/, '/');
-      const resolveResp = await fetch(`${base}${encodeURIComponent(upstreamId)}`, {
-        method: 'GET',
-        redirect: 'manual',
-        signal: AbortSignal.timeout(15000),
-      });
-      const loc = resolveResp.headers.get('location');
-      if (loc && isSafeExternalUrl(loc)) {
-        targetUrl = loc;
-      } else if (resolveResp.ok && resolveResp.body) {
-        const ct = resolveResp.headers.get('content-type') || (item.format === 'ZIP' ? 'application/zip' : 'application/pdf');
-        res.setHeader('Content-Type', ct);
-        res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${safeFilename}"`);
-        res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('Cache-Control', 'private, max-age=300');
-        Readable.fromWeb(resolveResp.body).pipe(res);
-        return;
+      const { url, directResp } = await resolveDlTarget(upstreamId);
+      if (url) {
+        targetUrl = url;
+      } else if (directResp && directResp.ok && directResp.body) {
+        return sendSniffedStream(res, item, directResp, wantsInline);
       } else {
         return res.status(502).json({ ok: false, error: 'File is temporarily unavailable. Please try again.' });
       }
@@ -1049,8 +1413,10 @@ app.get('/api/library/download/:id', async (req, res) => {
       if (!isSafeExternalUrl(candidate)) {
         return res.status(400).json({ ok: false, error: 'Invalid document URL.' });
       }
+      const ext = resolveExternalUrls(candidate);
+      const dest = wantsPreview ? ext.previewUrl : (wantsInline ? ext.viewUrl : ext.downloadUrl);
       res.setHeader('Referrer-Policy', 'no-referrer');
-      return res.redirect(302, candidate);
+      return res.redirect(302, dest);
     } else {
       return res.status(404).json({ ok: false, error: 'Document link unavailable.' });
     }
@@ -1064,25 +1430,7 @@ app.get('/api/library/download/:id', async (req, res) => {
       return res.status(502).json({ ok: false, error: 'Could not retrieve file right now. Please try again.' });
     }
 
-    const rawCt = (fileResp.headers.get('content-type') || '').toLowerCase();
-    const isPdf = rawCt.includes('pdf') || String(item.format || '').toUpperCase() === 'PDF';
-    const isZip = rawCt.includes('zip') || String(item.format || '').toUpperCase() === 'ZIP';
-    const contentType = isZip ? 'application/zip' : (isPdf ? 'application/pdf' : (rawCt || 'application/octet-stream'));
-
-    if (!isPdf && !isZip && rawCt.includes('text/html') && item.upstreamKind === 'url') {
-      // Admin-added share page (e.g. Google Drive view link)
-      return res.redirect(302, targetUrl);
-    }
-
-    res.setHeader('Content-Type', contentType);
-    res.setHeader('Content-Disposition', `${inline && isPdf ? 'inline' : 'attachment'}; filename="${safeFilename}"`);
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Cache-Control', 'private, max-age=300');
-    const len = fileResp.headers.get('content-length');
-    if (len && /^\d+$/.test(len)) res.setHeader('Content-Length', len);
-
-    Readable.fromWeb(fileResp.body).pipe(res);
+    return sendSniffedStream(res, item, fileResp, wantsInline);
   } catch (err) {
     console.error('Library download proxy error:', err?.message || err);
     if (!res.headersSent) {
@@ -1096,8 +1444,10 @@ app.post('/api/admin/library', verifyCsrf, requireAdmin, (req, res) => {
   const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
   const subject = typeof req.body?.subject === 'string' ? req.body.subject.trim() : '';
   const subjectCode = typeof req.body?.subjectCode === 'string' ? req.body.subjectCode.trim().toUpperCase().slice(0, 20) : '';
+  const courseRaw = typeof req.body?.course === 'string' ? req.body.course.trim() : 'B.Tech';
+  const course = COURSE_ORDER.includes(courseRaw) ? courseRaw : 'B.Tech';
   const branch = typeof req.body?.branch === 'string' ? req.body.branch.trim() : 'CSE';
-  const semester = Math.max(1, Math.min(8, Math.floor(Number(req.body?.semester) || 1)));
+  const semester = Math.max(1, Math.min(10, Math.floor(Number(req.body?.semester) || 1)));
   const type = typeof req.body?.type === 'string' ? req.body.type.trim() : 'Study Material';
   const unit = typeof req.body?.unit === 'string' ? req.body.unit.trim().slice(0, 24) : '';
   const format = String(req.body?.format || 'PDF').trim().toUpperCase() === 'ZIP' ? 'ZIP' : 'PDF';
@@ -1118,6 +1468,7 @@ app.post('/api/admin/library', verifyCsrf, requireAdmin, (req, res) => {
     title: title.slice(0, 140),
     subject: subject.slice(0, 100),
     subjectCode,
+    course,
     branch: branch.slice(0, 40),
     branches: [branch.slice(0, 40)],
     year: semesterToYear(semester),
@@ -1129,7 +1480,10 @@ app.post('/api/admin/library', verifyCsrf, requireAdmin, (req, res) => {
   };
 
   libraryItems.unshift(newItem);
+  libraryItems.sort(defaultItemCompare);
   libraryById.set(newItem.id, newItem);
+  searchIndex.set(newItem.id, buildSearchHay(newItem));
+  invalidateLibraryCaches();
   try {
     saveLibraryCatalog();
   } catch (err) {
@@ -1145,7 +1499,9 @@ app.delete('/api/admin/library/:id', verifyCsrf, requireAdmin, (req, res) => {
     return res.status(404).json({ ok: false, error: 'Material not found.' });
   }
   libraryById.delete(id);
+  searchIndex.delete(id);
   libraryItems = libraryItems.filter((it) => it.id !== id);
+  invalidateLibraryCaches();
   try {
     saveLibraryCatalog();
   } catch (err) {
@@ -1154,7 +1510,7 @@ app.delete('/api/admin/library/:id', verifyCsrf, requireAdmin, (req, res) => {
   return res.json({ ok: true });
 });
 
-// --- Public Static Pages (strict allowlist; never expose /data or server files) ---
+// --- Public Static Pages (strict allowlist + gzip + ETag cache; never expose /data or server files) ---
 
 const PUBLIC_FILES = new Map([
   ['/', 'index.html'],
@@ -1163,12 +1519,36 @@ const PUBLIC_FILES = new Map([
   ['/admin.html', 'admin.html'],
   ['/wallet.js', 'wallet.js'],
 ]);
+const staticAssetCache = new Map();
+
+function servePublicAsset(req, res, filename) {
+  const fullPath = path.join(__dirname, filename);
+  let stat;
+  try {
+    stat = fs.statSync(fullPath);
+  } catch {
+    return res.status(404).send('Not found');
+  }
+  let entry = staticAssetCache.get(filename);
+  if (!entry || entry.mtimeMs !== stat.mtimeMs) {
+    const raw = fs.readFileSync(fullPath);
+    const gz = zlib.gzipSync(raw);
+    const etag = `"st-${crypto.createHash('sha1').update(raw).digest('hex').slice(0, 14)}"`;
+    const contentType = filename.endsWith('.js')
+      ? 'application/javascript; charset=utf-8'
+      : 'text/html; charset=utf-8';
+    entry = { mtimeMs: stat.mtimeMs, raw, gz, etag, contentType };
+    staticAssetCache.set(filename, entry);
+  }
+  const cacheCtl = filename.endsWith('.js') ? 'public, max-age=300' : 'public, max-age=60';
+  return sendMaybeGzip(req, res, entry.raw, entry.gz, entry.contentType, cacheCtl, entry.etag);
+}
 
 app.use((req, res, next) => {
   if (req.path.startsWith('/api/')) return next();
   const target = PUBLIC_FILES.get(req.path);
   if (target) {
-    return res.sendFile(path.join(__dirname, target));
+    return servePublicAsset(req, res, target);
   }
   return res.status(404).send('Not found');
 });
